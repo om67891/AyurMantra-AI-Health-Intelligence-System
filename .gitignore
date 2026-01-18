@@ -1,0 +1,6 @@
+﻿node_modules/
+prakurti/node_modules/
+prakurti-backend/node_modules/
+.env
+dist/
+build/
