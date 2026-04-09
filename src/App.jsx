@@ -10,6 +10,7 @@ import Login from './pages/Login'
 import Questionnaire from './pages/Questionnaire'
 import FoodDatabase from './pages/FoodDatabase'
 import TrackHistory from './pages/TrackHistory'
+import Consultancy from './pages/Consultancy'
 import DietChartPage from './pages/DietChartPage'
 import SeasonalTipsPage from './pages/SeasonalTipsPage'
 import Settings from './pages/Settings'
@@ -37,6 +38,7 @@ function App() {
                 <Route path="questionnaire" element={<Questionnaire />} />
                 <Route path="food-database" element={<FoodDatabase />} />
                 <Route path="track-history" element={<TrackHistory />} />
+                <Route path="consultancy" element={<Consultancy />} />
                 <Route path="diet-chart" element={<DietChartPage />} />
                 <Route path="seasonal-tips" element={<SeasonalTipsPage />} />
                 <Route path="settings" element={<Settings />} />
