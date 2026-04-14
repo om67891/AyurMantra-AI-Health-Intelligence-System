@@ -4,3 +4,4 @@ prakurti-backend/node_modules/
 .env
 dist/
 build/
+.env.example
