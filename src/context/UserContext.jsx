@@ -3,13 +3,8 @@ import { useAuth } from './AuthContext'
 import { supabase } from '../lib/supabase'
 
 const UserContext = createContext()
-const PROFILE_TABLE_CANDIDATES = [
-  import.meta.env.VITE_SUPABASE_PROFILE_TABLE,
-  'profile',
-  'profiles'
-].filter(Boolean)
 const PROFILE_GENDER_COLUMN = import.meta.env.VITE_SUPABASE_PROFILE_GENDER_COLUMN || 'gender'
-const PROFILE_BMI_COLUMN = import.meta.env.VITE_SUPABASE_PROFILE_BMI_COLUMN || 'BMI'
+const PROFILE_BMI_COLUMN = import.meta.env.VITE_SUPABASE_PROFILE_BMI_COLUMN || 'bmi'
 
 const DEFAULT_PROFILE = {
   id: '',
@@ -40,7 +35,11 @@ const DEFAULT_STATE = {
     language: 'EN',
     notifications: true,
     darkMode: false,
-    measurement: 'metric'
+    measurement: 'metric',
+    dietMode: 'auto',
+    dietaryPreference: 'any',
+    allergies: '',
+    goal: 'balance'
   }
 }
 
@@ -76,7 +75,7 @@ const getInitials = (name) =>
     .slice(0, 2) || 'GU'
 
 const mapProfileRowToState = (row, authUser) => {
-  const bmi = row?.[PROFILE_BMI_COLUMN] ?? row?.BMI ?? row?.bmi ?? ''
+  const bmi = row?.[PROFILE_BMI_COLUMN] ?? row?.bmi ?? ''
   const bmiStatus = row?.bmi_status ?? ''
 
   return {
@@ -95,29 +94,18 @@ const mapProfileRowToState = (row, authUser) => {
   }
 }
 
-const getInitialUserState = () => {
+function getInitialUserState(id) {
   try {
-    const savedUser = localStorage.getItem('prakurti_user')
-    if (savedUser) {
-      const parsed = JSON.parse(savedUser)
-      return {
-        profile: {
-          ...DEFAULT_PROFILE,
-          ...parsed.profile
-        },
-        prakriti: parsed.prakriti || null,
-        doshaScores: parsed.doshaScores || { vata: 0, pitta: 0, kapha: 0 },
-        healthMetrics: parsed.healthMetrics || DEFAULT_STATE.healthMetrics,
-        preferences: parsed.preferences || DEFAULT_STATE.preferences
-      }
-    }
-  } catch (error) {
-    console.error('Error loading user state:', error)
+    localStorage.removeItem('prakurti_user')
+    const preferences = id && JSON.parse(localStorage.getItem('ayur:preferences:'+id))
+    return {...DEFAULT_STATE, preferences: {...DEFAULT_STATE.preferences, ...preferences}}
+  } catch {
+    return DEFAULT_STATE
   }
-
-  return DEFAULT_STATE
 }
 
+// Context and its public hook share one module.
+// eslint-disable-next-line react-refresh/only-export-components
 export const useUser = () => {
   const context = useContext(UserContext)
   if (!context) {
@@ -128,29 +116,51 @@ export const useUser = () => {
 
 export const UserProvider = ({ children }) => {
   const { user, isAuthenticated } = useAuth()
-  const [userState, setUserState] = useState(getInitialUserState)
+  const [userState, setUserState] = useState(() => getInitialUserState(user?.id))
   const [profileLoading, setProfileLoading] = useState(false)
   const [assessmentLoading, setAssessmentLoading] = useState(false)
   const [profileInitialized, setProfileInitialized] = useState(false)
-  const [profileTableName, setProfileTableName] = useState(PROFILE_TABLE_CANDIDATES[0] || 'profile')
   const [hasProfileRecord, setHasProfileRecord] = useState(false)
 
-  useEffect(() => {
+  const [assessmentError,setAssessmentError] = useState(false)
+  const [profileError,setProfileError] = useState(false)
+  const [seasonCache, setSeasonCacheState] = useState(null)
+
+  const setSeasonCache = (nextCache) => {
+    setSeasonCacheState(nextCache)
     try {
-      localStorage.setItem('prakurti_user', JSON.stringify(userState))
-    } catch (error) {
-      console.error('Error saving user state:', error)
+      if (user?.id) {
+        if (nextCache) {
+          localStorage.setItem('ayur:seasonCache:' + user.id, JSON.stringify(nextCache))
+        } else {
+          localStorage.removeItem('ayur:seasonCache:' + user.id)
+        }
+      }
+    } catch {
+      // Ignore storage errors in private browsing.
     }
-  }, [userState])
+  }
 
   useEffect(() => {
     if (!isAuthenticated || !user) {
       setProfileInitialized(false)
       setHasProfileRecord(false)
+      setSeasonCacheState(null)
       setUserState(DEFAULT_STATE)
       return
     }
 
+    let savedPreferences = {}
+    let savedSeasonCache = null
+    try {
+      savedPreferences = JSON.parse(localStorage.getItem('ayur:preferences:' + user.id)) || {}
+      savedSeasonCache = JSON.parse(localStorage.getItem('ayur:seasonCache:' + user.id)) || null
+    } catch {
+      savedPreferences = {}
+      savedSeasonCache = null
+    }
+
+    setSeasonCacheState(savedSeasonCache)
     setUserState((prev) => ({
       ...prev,
       profile: {
@@ -159,32 +169,18 @@ export const UserProvider = ({ children }) => {
         name: user.name || prev.profile.name,
         email: user.email || prev.profile.email,
         avatar: user.avatar || prev.profile.avatar
+      },
+      preferences: {
+        ...DEFAULT_STATE.preferences,
+        ...savedPreferences
       }
     }))
   }, [isAuthenticated, user])
 
-  const fetchProfileFromCandidateTables = async (userId) => {
-    let lastError = null
-
-    for (const tableName of PROFILE_TABLE_CANDIDATES) {
-      const { data, error } = await supabase
-        .from(tableName)
-        .select('*')
-        .eq('id', userId)
-        .maybeSingle()
-
-      if (!error) {
-        return { data, tableName }
-      }
-
-      lastError = error
-
-      if (!error.message?.toLowerCase().includes('schema cache')) {
-        throw error
-      }
-    }
-
-    throw lastError
+  const fetchProfile = async userId => {
+    const {data,error} = await supabase.from('profiles').select('*').eq('id',userId).maybeSingle()
+    if (error) throw error
+    return data
   }
 
   const loadLatestAssessment = async (userId) => {
@@ -219,20 +215,17 @@ export const UserProvider = ({ children }) => {
 
       try {
         const [profileResult, assessmentResult] = await Promise.allSettled([
-          fetchProfileFromCandidateTables(user.id),
+          fetchProfile(user.id),
           loadLatestAssessment(user.id)
         ])
 
+        setAssessmentError(assessmentResult.status === 'rejected')
+        setProfileError(profileResult.status === 'rejected')
         const latestAssessment =
           assessmentResult.status === 'fulfilled' ? assessmentResult.value : null
 
-        if (assessmentResult.status === 'rejected') {
-          console.error('Error loading latest assessment:', assessmentResult.reason)
-        }
-
         if (profileResult.status === 'fulfilled') {
-          const { data, tableName } = profileResult.value
-          setProfileTableName(tableName)
+          const data = profileResult.value
           setHasProfileRecord(Boolean(data))
 
           setUserState((prev) => {
@@ -260,7 +253,7 @@ export const UserProvider = ({ children }) => {
             }
           })
         } else {
-          console.error('Error loading profile:', profileResult.reason)
+
           setHasProfileRecord(false)
           setUserState((prev) => ({
             ...prev,
@@ -287,8 +280,9 @@ export const UserProvider = ({ children }) => {
               : { vata: 0, pitta: 0, kapha: 0 }
           }))
         }
-      } catch (error) {
-        console.error('Error loading profile:', error)
+      } catch {
+        setProfileError(true)
+        setAssessmentError(true)
         setHasProfileRecord(false)
         setUserState((prev) => ({
           ...prev,
@@ -361,7 +355,7 @@ export const UserProvider = ({ children }) => {
       name: mergedProfile.name.trim(),
       age: Number(mergedProfile.age),
       [PROFILE_GENDER_COLUMN]: mergedProfile.gender,
-      role: mergedProfile.role,
+      ...(hasProfileRecord ? {} : {role: 'user'}),
       height: Number(mergedProfile.height),
       weight: Number(mergedProfile.weight),
       [PROFILE_BMI_COLUMN]: bmi,
@@ -373,14 +367,14 @@ export const UserProvider = ({ children }) => {
       return value === '' || value === null || value === undefined
     })
 
-    if (missingField) {
+    if (missingField || !payload.name || !(payload.age > 0 && payload.height > 0 && payload.weight > 0)) {
       throw new Error('Please complete all required profile fields.')
     }
 
     setProfileLoading(true)
 
     const { data, error } = await supabase
-      .from(profileTableName)
+      .from('profiles')
       .upsert(payload, { onConflict: 'id' })
       .select()
       .single()
@@ -408,6 +402,7 @@ export const UserProvider = ({ children }) => {
   }
 
   const setPrakriti = (prakriti, doshaScores) => {
+    setAssessmentError(false)
     setUserState((prev) => ({
       ...prev,
       prakriti,
@@ -472,14 +467,15 @@ export const UserProvider = ({ children }) => {
     isAuthenticated &&
     profileInitialized &&
     !profileLoading &&
-    (!hasProfileRecord || !isProfileComplete)
+    !profileError && (!hasProfileRecord || !isProfileComplete)
 
   const value = {
+    seasonCache,setSeasonCache,
     ...userState,
     profileLoading,
-    assessmentLoading,
+    assessmentLoading: assessmentLoading || !profileInitialized,
+    assessmentError, profileError,
     profileInitialized,
-    profileTableName,
     hasProfileRecord,
     isProfileComplete,
     shouldShowRequiredProfileModal,

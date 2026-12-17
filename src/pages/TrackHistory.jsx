@@ -20,13 +20,13 @@ const formatHistoryDate = (dateKey) =>
   })
 
 const TrackHistory = () => {
-  const { foodHistory, foodHistoryLoading, loadFoodHistory } = useDiet()
+  const { foodHistory, foodHistoryError, foodHistoryLoading, loadFoodHistory } = useDiet()
   const [historyDateFilter, setHistoryDateFilter] = useState('')
   const [expandedItems, setExpandedItems] = useState({})
 
   useEffect(() => {
     loadFoodHistory()
-  }, [])
+  }, [loadFoodHistory])
 
   const historyGroups = useMemo(() => {
     const filteredHistory = historyDateFilter
@@ -63,40 +63,38 @@ const TrackHistory = () => {
 
   return (
     <div className="max-w-7xl mx-auto min-w-0">
-      <div className="mb-8 rounded-[2rem] border border-amber-100 bg-gradient-to-br from-white via-amber-50 to-emerald-50 p-8 shadow-lg shadow-amber-100/60 min-w-0">
+      <div className="mb-7">
         <div className="flex flex-col gap-6 xl:flex-row xl:items-end xl:justify-between">
           <div className="max-w-3xl min-w-0">
-            <p className="inline-flex rounded-full border border-amber-200 bg-white/80 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-amber-700">
-              Track History
-            </p>
-            <h1 className="mt-4 text-4xl font-bold tracking-tight text-gray-900 break-words">
-              Review every meal you have tracked, day by day
+            <h1 className="text-4xl font-bold tracking-tight text-gray-900 break-words">
+              Meal history
             </h1>
             <p className="mt-3 text-base text-gray-600">
-              Browse your complete food history in a cleaner timeline and use the calendar filter to jump directly to a specific day.
+              Choose a date to see meals, portions and nutrition.
             </p>
           </div>
 
           <div className="w-full max-w-xs">
             <label className="block text-sm font-medium text-gray-700 mb-2">Search by date</label>
             <input
-              type="date"
+              aria-label="Filter meals by date" type="date"
               value={historyDateFilter}
               onChange={(event) => setHistoryDateFilter(event.target.value)}
               className="w-full rounded-2xl border border-gray-300 bg-white px-4 py-3 text-sm focus:border-green-500 focus:outline-none focus:ring-4 focus:ring-green-100"
             />
+            {historyDateFilter && <button className="mt-2 underline text-sm" onClick={()=>setHistoryDateFilter('')}>Show all dates</button>}
           </div>
         </div>
       </div>
 
-      {foodHistoryLoading ? (
+      {foodHistoryError ? <button className="panel" onClick={loadFoodHistory}>Couldn’t load meals. Retry</button> : foodHistoryLoading ? (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-8 text-center text-gray-500">
           Loading tracked history...
         </div>
       ) : historyGroups.length > 0 ? (
         <div className="space-y-6 min-w-0">
           {historyGroups.map((group) => (
-            <section key={group.dateKey} className="rounded-[2rem] border border-gray-200 bg-white p-6 shadow-md min-w-0">
+            <section key={group.dateKey} className="meal-day rounded-2xl border border-gray-200 bg-white p-6 min-w-0">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between mb-6">
                 <div className="min-w-0">
                   <h2 className="text-2xl font-semibold text-gray-900 break-words">{group.label}</h2>
@@ -108,19 +106,19 @@ const TrackHistory = () => {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 min-w-0">
                   <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 min-w-0">
                     <div className="text-xs uppercase tracking-wide text-emerald-700">Calories</div>
-                    <div className="mt-2 text-xl font-bold text-gray-900 break-words">{group.summary.calories.toFixed(1)}</div>
+                    <div className="mt-2 text-xl font-bold text-gray-900 break-words">{group.summary.calories?.toFixed(1) ?? '—'}</div>
                   </div>
                   <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4 min-w-0">
                     <div className="text-xs uppercase tracking-wide text-blue-700">Protein</div>
-                    <div className="mt-2 text-xl font-bold text-gray-900 break-words">{group.summary.protein.toFixed(1)} g</div>
+                    <div className="mt-2 text-xl font-bold text-gray-900 break-words">{group.summary.protein?.toFixed(1) ?? '—'} g</div>
                   </div>
                   <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4 min-w-0">
                     <div className="text-xs uppercase tracking-wide text-amber-700">Carbs</div>
-                    <div className="mt-2 text-xl font-bold text-gray-900 break-words">{group.summary.carbohydrates.toFixed(1)} g</div>
+                    <div className="mt-2 text-xl font-bold text-gray-900 break-words">{group.summary.carbohydrates?.toFixed(1) ?? '—'} g</div>
                   </div>
                   <div className="rounded-2xl border border-rose-100 bg-rose-50 p-4 min-w-0">
                     <div className="text-xs uppercase tracking-wide text-rose-700">Fats</div>
-                    <div className="mt-2 text-xl font-bold text-gray-900 break-words">{group.summary.fats.toFixed(1)} g</div>
+                    <div className="mt-2 text-xl font-bold text-gray-900 break-words">{group.summary.fats?.toFixed(1) ?? '—'} g</div>
                   </div>
                 </div>
               </div>
@@ -132,19 +130,19 @@ const TrackHistory = () => {
                       <div className="min-w-0">
                         <h3 className="text-lg font-semibold text-gray-900 break-words">{item.dishName}</h3>
                         <p className="text-sm text-gray-600 capitalize break-words">
-                          {item.mealTime} | {item.quantity}g |{' '}
+                          {item.mealTime} | {item.quantity ? item.quantity+' g' : 'Quantity unavailable'} |{' '}
                           {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </p>
                       </div>
                         <div className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-green-700 border border-green-100">
-                          {item.calories.toFixed(1)} kcal
+                          {item.calories?.toFixed(1) ?? '—'} kcal
                         </div>
                     </div>
 
                     <div className="mt-4">
                       <button
                         type="button"
-                        onClick={() => toggleMicronutrients(item.id)}
+                        aria-expanded={Boolean(expandedItems[item.id])} onClick={() => toggleMicronutrients(item.id)}
                         className="rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:border-green-400 hover:text-green-700"
                       >
                         {expandedItems[item.id] ? 'Hide nutrition details' : 'Show nutrition details'}
@@ -157,7 +155,7 @@ const TrackHistory = () => {
                           <div key={field.key} className="rounded-xl border border-gray-200 bg-white p-3 min-w-0">
                             <div className="text-xs text-gray-500">{field.label}</div>
                             <div className="text-sm font-semibold text-gray-900 break-words">
-                              {Number(item[field.key] || 0).toFixed(2)} {field.unit}
+                              {item[field.key]?.toFixed(2) ?? '—'} {field.unit}
                             </div>
                           </div>
                         ))}

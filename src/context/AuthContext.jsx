@@ -6,7 +6,7 @@ const AuthContext = createContext()
 const DEFAULT_STATE = {
   isAuthenticated: false,
   isFirstLogin: false,
-  loading: true,
+  loading: isSupabaseConfigured,
   user: null,
   session: null,
   role: 'patient'
@@ -87,9 +87,12 @@ const normalizeAuthError = (error) => {
     return 'Your email is not confirmed yet. Please check your inbox and verify your email before signing in.'
   }
 
-  return message
+  if (normalizedMessage.includes('invalid login')) return 'Check your email and password and try again.'
+  return 'Unable to continue. Please try again shortly.'
 }
 
+// Context and its public hook share one module.
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => {
   const context = useContext(AuthContext)
   if (!context) {
@@ -103,10 +106,6 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
-      setAuthState({
-        ...DEFAULT_STATE,
-        loading: false
-      })
       return undefined
     }
 
@@ -120,7 +119,7 @@ export const AuthProvider = ({ children }) => {
       }
 
       if (error) {
-        console.error('Error loading session:', error)
+
         setAuthState({
           ...DEFAULT_STATE,
           loading: false
@@ -175,6 +174,7 @@ export const AuthProvider = ({ children }) => {
       email,
       password,
       options: {
+        emailRedirectTo: window.location.origin + '/login',
         data: {
           full_name: name,
           role: 'patient'

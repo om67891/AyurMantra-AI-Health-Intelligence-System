@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import React, { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from './AuthContext'
 import { supabase } from '../lib/supabase'
 import { aggregateNutrition, DAILY_TARGETS, mapFoodRow, scaleFoodNutrition } from '../utils/foodNutrition'
@@ -27,18 +27,15 @@ const mapActivityRowsToLogItems = (activityRows, foodRows) => {
 
   return (activityRows || [])
     .map((row) => {
-      const food = foodsById.get(row.food_id)
-      if (!food) {
-        return null
-      }
-
-      const quantity = Number(row[USER_ACTIVITY_QUANTITY_COLUMN]) || 100
+      const food = foodsById.get(row.food_id) || {dishName: 'Food unavailable'}
+      const quantity = row[USER_ACTIVITY_QUANTITY_COLUMN]
       const scaled = scaleFoodNutrition(food, quantity)
 
       return {
         id: row.id,
         userId: row.user_id,
         foodId: row.food_id,
+        food,
         mealTime: row.meal_time || '',
         createdAt: row[USER_ACTIVITY_CREATED_AT_COLUMN],
         quantity,
@@ -51,6 +48,8 @@ const mapActivityRowsToLogItems = (activityRows, foodRows) => {
     .filter(Boolean)
 }
 
+// Context and its public hook share one module.
+// eslint-disable-next-line react-refresh/only-export-components
 export const useDiet = () => {
   const context = useContext(DietContext)
   if (!context) throw new Error('useDiet must be used within a DietProvider')
@@ -61,20 +60,54 @@ export const DietProvider = ({ children }) => {
   const { user, isAuthenticated } = useAuth()
   const [foodLog, setFoodLog] = useState([])
   const [popularFoods, setPopularFoods] = useState([])
-  const [dietPlan, setDietPlan] = useState({
-    mode: 'auto',
-    morning: [],
-    afternoon: [],
-    evening: [],
-    totalCalories: 0
-  })
+  const planKey = user?.id ? 'ayur:plan:' + user.id : null
+  const [dietPlan, setDietPlan] = useState({ morning: [], afternoon: [], evening: [] })
+  const [dietPlanMeta, setDietPlanMeta] = useState(null)
+
+  useEffect(() => {
+    if (!user?.id) {
+      setDietPlan({ morning: [], afternoon: [], evening: [] })
+      setDietPlanMeta(null)
+      return
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem('ayur:plan:' + user.id))
+      if (saved && ['morning', 'afternoon', 'evening'].every((slot) => Array.isArray(saved[slot]))) {
+        setDietPlan({
+          morning: saved.morning,
+          afternoon: saved.afternoon,
+          evening: saved.evening
+        })
+        setDietPlanMeta(saved.aiMeta || null)
+        return
+      }
+    } catch {
+      /* Private browsing can block storage. */
+    }
+    setDietPlan({ morning: [], afternoon: [], evening: [] })
+    setDietPlanMeta(null)
+  }, [user?.id])
+
+  const saveDietPlan = () => {
+    if (!planKey) return
+    localStorage.setItem(
+      planKey,
+      JSON.stringify({
+        ...dietPlan,
+        ...(dietPlanMeta ? { aiMeta: dietPlanMeta } : {})
+      })
+    )
+  }
+  const [foodLogError, setFoodLogError] = useState(false)
   const [foodLogLoading, setFoodLogLoading] = useState(false)
   const [foodHistory, setFoodHistory] = useState([])
+  const [foodHistoryError, setFoodHistoryError] = useState(false)
   const [foodHistoryLoading, setFoodHistoryLoading] = useState(false)
   const [foodSearchLoading, setFoodSearchLoading] = useState(false)
+  const [popularFoodsError, setPopularFoodsError] = useState(false)
   const [popularFoodsLoading, setPopularFoodsLoading] = useState(false)
 
-  const { startIso, endIso, label } = useMemo(() => getDateBounds(), [])
+  const { label } = getDateBounds()
 
   const nutritionSummary = useMemo(() => aggregateNutrition(foodLog), [foodLog])
 
@@ -102,6 +135,7 @@ export const DietProvider = ({ children }) => {
       return
     }
 
+    setPopularFoodsError(false)
     setPopularFoodsLoading(true)
 
     const { data, error } = await supabase
@@ -112,7 +146,7 @@ export const DietProvider = ({ children }) => {
     setPopularFoodsLoading(false)
 
     if (error) {
-      console.error('Error loading popular foods:', error)
+      setPopularFoodsError(true)
       setPopularFoods([])
       return
     }
@@ -120,7 +154,7 @@ export const DietProvider = ({ children }) => {
     setPopularFoods((data || []).map(mapFoodRow))
   }
 
-  const fetchMappedFoodLog = async ({ startIso: rangeStartIso, endIso: rangeEndIso }) => {
+  const fetchMappedFoodLog = useCallback(async ({ startIso: rangeStartIso, endIso: rangeEndIso }) => {
     if (!supabase || !isAuthenticated || !user?.id) {
       return []
     }
@@ -148,7 +182,7 @@ export const DietProvider = ({ children }) => {
     const foodIds = [...new Set((activityRows || []).map((row) => row.food_id).filter(Boolean))]
 
     if (foodIds.length === 0) {
-      return []
+      return mapActivityRowsToLogItems(activityRows, [])
     }
 
     const { data: foodRows, error: foodsError } = await supabase
@@ -161,15 +195,16 @@ export const DietProvider = ({ children }) => {
     }
 
     return mapActivityRowsToLogItems(activityRows, foodRows)
-  }
+  }, [isAuthenticated, user?.id])
 
-  const loadFoodLog = async (dateInput = new Date()) => {
+  const loadFoodLog = useCallback(async (dateInput = new Date()) => {
     if (!supabase || !isAuthenticated || !user?.id) {
       setFoodLog([])
       return
     }
 
     const bounds = getDateBounds(dateInput)
+    setFoodLogError(false)
     setFoodLogLoading(true)
 
     try {
@@ -180,35 +215,36 @@ export const DietProvider = ({ children }) => {
 
       setFoodLog(mappedLog)
       return mappedLog
-    } catch (error) {
-      console.error('Error loading user activity:', error)
+    } catch {
+      setFoodLogError(true)
       setFoodLog([])
       return []
     } finally {
       setFoodLogLoading(false)
     }
-  }
+  }, [isAuthenticated, user?.id, fetchMappedFoodLog])
 
-  const loadFoodHistory = async () => {
+  const loadFoodHistory = useCallback(async () => {
     if (!supabase || !isAuthenticated || !user?.id) {
       setFoodHistory([])
       return []
     }
 
+    setFoodHistoryError(false)
     setFoodHistoryLoading(true)
 
     try {
       const mappedHistory = await fetchMappedFoodLog({})
       setFoodHistory(mappedHistory)
       return mappedHistory
-    } catch (error) {
-      console.error('Error loading food history:', error)
+    } catch {
+      setFoodHistoryError(true)
       setFoodHistory([])
       return []
     } finally {
       setFoodHistoryLoading(false)
     }
-  }
+  }, [isAuthenticated, user?.id, fetchMappedFoodLog])
 
   useEffect(() => {
     loadPopularFoods()
@@ -222,9 +258,9 @@ export const DietProvider = ({ children }) => {
     }
 
     loadFoodLog()
-  }, [isAuthenticated, user?.id])
+  }, [isAuthenticated, user?.id, loadFoodLog])
 
-  const searchFoods = async (query) => {
+  const searchFoods = useCallback(async (query) => {
     if (!supabase || !query.trim()) {
       return []
     }
@@ -235,24 +271,25 @@ export const DietProvider = ({ children }) => {
     const { data, error } = await supabase
       .from(FOODS_TABLE)
       .select('*')
-      .ilike('Dish Name', `%${safeQuery}%`)
+      .ilike('dish_name', `%${safeQuery}%`)
       .limit(10)
 
     setFoodSearchLoading(false)
 
     if (error) {
-      console.error('Error searching foods:', error)
+
       throw new Error(error.message || 'Unable to search foods right now.')
     }
 
     return (data || []).map(mapFoodRow)
-  }
+  }, [])
 
   const addFoodToLog = async ({ food, quantity, mealTime }) => {
     if (!supabase || !user?.id) {
       throw new Error('You must be logged in to add food.')
     }
 
+    if (!Number.isFinite(Number(quantity)) || quantity <= 0) throw new Error('Enter a quantity in grams.')
     const payload = {
       user_id: user.id,
       food_id: food.id,
@@ -275,6 +312,7 @@ export const DietProvider = ({ children }) => {
       id: data.id,
       userId: user.id,
       foodId: food.id,
+      food,
       mealTime,
       createdAt: data[USER_ACTIVITY_CREATED_AT_COLUMN],
       quantity: Number(quantity),
@@ -309,6 +347,7 @@ export const DietProvider = ({ children }) => {
   }
 
   const clearFoodLog = async () => {
+    const { startIso, endIso } = getDateBounds()
     if (!supabase || !user?.id) {
       throw new Error('You must be logged in to clear food logs.')
     }
@@ -330,54 +369,17 @@ export const DietProvider = ({ children }) => {
     )
   }
 
-  const updateDietPlan = (timeSlot, updatedItems) => {
-    setDietPlan((prev) => {
-      const nextDietPlan = {
-        ...prev,
-        [timeSlot]: updatedItems
-      }
+  const updateDietPlan = (slot,items) => setDietPlan(prev=>({...prev,[slot]:items}))
 
-      nextDietPlan.totalCalories =
-        nextDietPlan.morning.reduce((sum, item) => sum + item.calories, 0) +
-        nextDietPlan.afternoon.reduce((sum, item) => sum + item.calories, 0) +
-        nextDietPlan.evening.reduce((sum, item) => sum + item.calories, 0)
-
-      return nextDietPlan
-    })
+  const addItemToDietPlan = (slot,food,quantity) => {
+    const item = { id:crypto.randomUUID(), food, ...scaleFoodNutrition(food,quantity) }
+    updateDietPlan(slot,[...dietPlan[slot],item])
   }
 
-  const updateDietMode = (mode) => {
-    setDietPlan((prev) => ({
-      ...prev,
-      mode
-    }))
-  }
-
-  const addItemToDietPlan = (timeSlot, foodItem) => {
-    const newItem = {
-      id: Date.now(),
-      ...foodItem,
-      time: 'Custom'
-    }
-
-    updateDietPlan(timeSlot, [...dietPlan[timeSlot], newItem])
-  }
-
-  const updateDietItemQuantity = (timeSlot, itemId, newQuantity) => {
-    const updatedItems = dietPlan[timeSlot].map((item) => {
-      if (item.id === itemId) {
-        const caloriePerUnit = item.calories / item.quantity
-        return {
-          ...item,
-          quantity: newQuantity,
-          calories: Math.round(caloriePerUnit * newQuantity)
-        }
-      }
-
-      return item
-    })
-
-    updateDietPlan(timeSlot, updatedItems)
+  const updateDietItemQuantity = (slot,id,grams) => {
+    if (!Number.isFinite(grams) || grams <= 0) return
+    updateDietPlan(slot,dietPlan[slot].map(item => item.id === id
+      ? {...item,...scaleFoodNutrition(item.food,grams)} : item))
   }
 
   const removeItemFromDietPlan = (timeSlot, itemId) => {
@@ -387,24 +389,123 @@ export const DietProvider = ({ children }) => {
     )
   }
 
-  const regenerateDietPlan = (_prakriti, targetCalories = DAILY_TARGETS.calories) => {
-    setDietPlan((prev) => ({
-      ...prev,
-      totalCalories: targetCalories
-    }))
+  const regenerateDietPlan = async () => {
+    const history = await loadFoodHistory()
+    const next = { morning:[], afternoon:[], evening:[] }
+    for (const item of history) {
+      if (!item.quantity || !item.food.id || item.calories == null) continue
+      const slot = item.mealTime === 'night' ? 'evening' : item.mealTime
+      if (Object.hasOwn(next,slot) && !next[slot].length) {
+        next[slot].push({id:crypto.randomUUID(),food:item.food,...scaleFoodNutrition(item.food,item.quantity)})
+      }
+    }
+    if (!Object.values(next).flat().length) return false
+    setDietPlan(next)
+    setDietPlanMeta(null)
+    return true
+  }
+
+  const generateAiDietPlan = async ({ accessToken, preferences, consent, usePersonalContext = true }) => {
+    if (!accessToken) {
+      throw new Error('Authentication required.')
+    }
+    if (usePersonalContext && consent !== true) {
+      throw new Error('Consent is required to include personal records.')
+    }
+    const response = await fetch('/api/chatbot/query', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        mode: 'diet',
+        consent: Boolean(usePersonalContext && consent),
+        usePersonalContext,
+        offset: new Date().getTimezoneOffset(),
+        preferences: preferences
+          ? {
+              dietaryPreference: preferences.dietaryPreference,
+              allergies: preferences.allergies,
+              goal: preferences.goal
+            }
+          : undefined
+      })
+    })
+    const body = await response.json().catch(() => ({}))
+    if (response.status === 429) {
+      throw new Error('Please wait a minute before generating another AI meal plan.')
+    }
+    if (!response.ok || !body?.plan) {
+      throw new Error(body?.error || 'AI meal planning is currently unavailable.')
+    }
+
+    const slots = ['morning', 'afternoon', 'evening']
+    const next = { morning: [], afternoon: [], evening: [] }
+    for (const slot of slots) {
+      next[slot] = (body.plan[slot] || []).map((entry) => ({
+        id: crypto.randomUUID(),
+        food: entry.food,
+        ...scaleFoodNutrition(entry.food, entry.quantity),
+        aiReason: entry.aiReason || ''
+      }))
+    }
+
+    setDietPlan(next)
+    setDietPlanMeta({
+      summary: body.summary || '',
+      ayurvedicNotes: body.ayurvedicNotes || '',
+      limitations: body.limitations || '',
+      slotReasons: body.slotReasons || {},
+      usedPersonalContext: usePersonalContext,
+      meta: body.meta || null
+    })
+    return body
+  }
+
+  const suggestPlan = async prakriti => {
+    // Presentation groups follow the existing warm, mild and light food guidance.
+    // They are not dosha-effect scores or portion prescriptions.
+    const groups = {
+      Vata:['porridge','mixed dal','plain khitchdi'],
+      Pitta:['idli','curd rice','washed moong dal'],
+      Kapha:['vegetable upma','sprouted moong','arhar with spinach']
+    }
+    const types = prakriti.split('-').filter(key=>groups[key])
+    if (!types.length) return false
+    const terms = [0,1,2].map(i=>groups[types[i%types.length]][i])
+    const {data,error} = await supabase.from(FOODS_TABLE).select('*')
+      .or(terms.map(term=>'dish_name.ilike.*'+term+'*').join(',')).order('id').limit(60)
+    if (error) throw error
+    const foods = data.map(mapFoodRow).filter(food=>food.calories > 0)
+    const next = {morning:[],afternoon:[],evening:[]}
+    for (const [index,slot] of Object.keys(next).entries()) {
+      const food = foods.find(item=>item.dishName.toLowerCase().includes(terms[index]))
+      if (!food) return false
+      const quantity = [...foodLog,...foodHistory].find(row=>row.foodId === food.id && row.quantity)?.quantity || 100
+      next[slot].push({id:crypto.randomUUID(),food,...scaleFoodNutrition(food,quantity)})
+    }
+    setDietPlan(next)
+    setDietPlanMeta(null)
+    return true
   }
 
   const value = {
     foodLog,
     popularFoods,
     dietPlan,
+    dietPlanMeta,
+    setDietPlanMeta,
     dailyCalories,
     nutritionSummary,
     dailyTargets: DAILY_TARGETS,
+    foodLogError,
     foodLogLoading,
     foodHistory,
+    foodHistoryError,
     foodHistoryLoading,
     foodSearchLoading,
+    popularFoodsError,
     popularFoodsLoading,
     searchFoods,
     addFoodToLog,
@@ -414,11 +515,13 @@ export const DietProvider = ({ children }) => {
     loadFoodHistory,
     loadPopularFoods,
     updateDietPlan,
-    updateDietMode,
+    saveDietPlan,
     addItemToDietPlan,
     updateDietItemQuantity,
     removeItemFromDietPlan,
-    regenerateDietPlan
+    suggestPlan,
+    regenerateDietPlan,
+    generateAiDietPlan
   }
 
   return <DietContext.Provider value={value}>{children}</DietContext.Provider>

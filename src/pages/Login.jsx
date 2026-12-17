@@ -149,11 +149,9 @@ const Login = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-green-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="text-center">
-          <div className="h-16 w-16 rounded-full bg-gradient-to-br from-blue-500 via-amber-500 to-green-500 mx-auto mb-4 flex items-center justify-center animate-pulse">
-            <span className="text-2xl font-bold text-white">A</span>
-          </div>
+          <img className="mx-auto mb-4" width="52" src="/branding/mark.svg" alt="AyurMantra" />
           <p className="text-gray-600">{isLogin ? 'Logging you in...' : 'Creating your account...'}</p>
         </div>
       </div>
@@ -161,24 +159,34 @@ const Login = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-green-50 flex items-center justify-center p-4">
-      <div className="max-w-md w-full">
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          <div className="text-center mb-8">
-            <div className="h-16 w-16 rounded-full bg-gradient-to-br from-blue-500 via-amber-500 to-green-500 mx-auto mb-4 flex items-center justify-center">
-              <span className="text-2xl font-bold text-white">A</span>
-            </div>
-            <h1 className="text-3xl font-bold text-gray-900">Prakurti</h1>
-            <p className="text-gray-600 mt-2">Ayurvedic Health System</p>
-            <div className="mt-4 text-sm text-gray-500">
-              {isLogin ? 'Welcome back! Sign in to continue' : 'Create your Ayurvedic health profile'}
-            </div>
+    <main className="auth-page">
+      <div className="auth-shell">
+        <section className="auth-story">
+          <img src="/branding/ayurmantra.svg" alt="AyurMantra" width="220" />
+          <div>
+            <h1>Ayurveda,<br/>every day.</h1>
+            <p>Explore your Prakriti, track meals and plan your day around the seasons.</p>
           </div>
-
+          <svg viewBox="0 0 440 225" aria-hidden="true">
+            <circle cx="297" cy="125" r="91" fill="#e9bb70"/>
+            <path d="M0 85Q140 85 440 215V225H0" fill="#97bb94"/>
+            <path d="M0 219Q270 182 440 85V225H0" fill="#4e8b70"/>
+            <path d="M0 140Q180 150 387 225H0" fill="#20594d"/>
+            <g transform="translate(86 230) rotate(-14)" fill="#113f34">
+              <path d="M0 0Q42 -120 4 -219" stroke="#113f34" fill="none" strokeWidth="4"/>
+              {[0,1,2,3].map(i=><g key={i} transform={`translate(${[14,21,18,9][i]} ${-46-i*43}) scale(${1-i*.14})`}>
+                <path d="M0 0Q-62 2 -86 -61Q-16 -52 0 0M0 0Q12 -58 86 -64Q63 -7 0 0"/>
+              </g>)}
+            </g>
+          </svg>
+        </section>
+        <div className="auth-form">
+          <h2>{isLogin ? 'Welcome back' : 'Create an account'}</h2>
+          <p className="mb-7 text-gray-600">{isLogin ? 'Sign in to your AyurMantra account.' : 'Get started with your personal wellness journal.'}</p>
           {!isSupabaseConfigured && (
             <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-lg">
               <span className="text-amber-800 text-sm">
-                Supabase keys are missing. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to your `.env` file.
+                Sign-in is temporarily unavailable. Please try again later.
               </span>
             </div>
           )}
@@ -299,12 +307,12 @@ const Login = () => {
 
           <div className="mt-8 pt-6 border-t border-gray-200">
             <p className="text-xs text-gray-500 text-center">
-              By signing in, you agree to our Terms of Service and Privacy Policy. This platform is for Ayurvedic health management and does not replace medical advice.
+              AyurMantra offers general wellness guidance. For medical advice, consult a qualified professional.
             </p>
           </div>
         </div>
       </div>
-    </div>
+    </main>
   )
 }
 

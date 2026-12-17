@@ -3,20 +3,20 @@ import React from 'react'
 const getDoshaStyles = (doshaType) => {
   if (doshaType === 'Vata') {
     return {
-      progress: 'bg-gradient-to-r from-blue-500 to-blue-600',
+      progress: 'bg-green-700',
       badge: 'bg-blue-100 text-blue-800'
     }
   }
 
   if (doshaType === 'Pitta') {
     return {
-      progress: 'bg-gradient-to-r from-amber-500 to-amber-600',
+      progress: 'bg-green-700',
       badge: 'bg-amber-100 text-amber-800'
     }
   }
 
   return {
-    progress: 'bg-gradient-to-r from-green-500 to-green-600',
+    progress: 'bg-green-700',
     badge: 'bg-green-100 text-green-800'
   }
 }
@@ -36,19 +36,20 @@ const QuestionStep = ({
 }) => {
   const doshaStyles = getDoshaStyles(doshaType)
   const isLastStep = currentStep === totalSteps
+  const answered = currentStep - (selectedValue ? 0 : 1)
   const canProceed = Boolean(selectedValue) && !isSubmitting
 
   return (
     <div className="max-w-2xl mx-auto">
-      <div className="mb-8">
+      <div className="mb-5">
         <div className="flex justify-between text-sm text-gray-600 mb-2">
           <span>Question {currentStep} of {totalSteps}</span>
-          <span>{Math.round((currentStep / totalSteps) * 100)}% complete</span>
+          <span>{Math.round((answered / totalSteps) * 100)}% complete</span>
         </div>
         <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
           <div
             className={`h-full ${doshaStyles.progress}`}
-            style={{ width: `${(currentStep / totalSteps) * 100}%` }}
+            style={{ width: `${(answered / totalSteps) * 100}%` }}
           ></div>
         </div>
       </div>
@@ -59,13 +60,13 @@ const QuestionStep = ({
         </span>
       </div>
 
-      <div className="mb-10">
+      <div className="mb-5">
         <h2 className="text-2xl font-bold text-gray-900 mb-4">{question}</h2>
         <p className="text-gray-600">Select the option that best describes you</p>
       </div>
 
       {image && (
-        <div className="mb-8 overflow-hidden rounded-2xl border border-gray-200 bg-gray-50">
+        <div className="mb-5 overflow-hidden rounded-2xl border border-gray-200 bg-gray-50">
           <img
             src={image}
             alt={question}
@@ -75,12 +76,12 @@ const QuestionStep = ({
         </div>
       )}
 
-      <div className="space-y-4 mb-10">
+      <div className="space-y-4 mb-5">
         {options.map((option) => (
           <button
-            key={option.id}
+            key={option.id} aria-pressed={selectedValue === option.id}
             type="button"
-            className={`w-full p-6 border-2 rounded-xl text-left transition-all ${
+            className={`w-full p-4 border-2 rounded-xl text-left transition-all ${
               selectedValue === option.id
                 ? 'border-green-500 bg-green-50'
                 : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'

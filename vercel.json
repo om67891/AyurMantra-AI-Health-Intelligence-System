@@ -1,0 +1,6 @@
+{
+  "framework": "vite",
+  "rewrites": [
+    { "source": "/:page(login|dashboard|questionnaire|food-database|track-history|chatbot|diet-chart|seasonal-tips|profile|consultancy|settings)", "destination": "/index.html" }
+  ]
+}

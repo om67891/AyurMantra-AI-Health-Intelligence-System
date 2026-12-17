@@ -1,69 +1,43 @@
-import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useAuth } from '../../context/AuthContext'
+import toast from 'react-hot-toast'
+import { Link } from 'react-router-dom'
+import { FiMenu, FiUser, FiChevronDown, FiLogOut, FiSettings } from 'react-icons/fi'
+import { useUser } from '../../context/UserContext'
 
-const Header = ({ setSidebarOpen }) => {
-  const [language, setLanguage] = React.useState('EN')
-  const navigate = useNavigate()
-
-  const languages = [
-    { code: 'EN', label: 'EN' },
-    { code: 'HI', label: 'हिंदी' },
-    { code: 'TA', label: 'தமிழ்' },
-    { code: 'TE', label: 'తెలుగు' }
-  ]
-
-  return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-gray-200 bg-white px-4 shadow-sm lg:px-6">
-      <div className="flex items-center">
-        {/* Mobile menu button */}
-        <button
-          type="button"
-          className="mr-4 text-gray-500 lg:hidden"
-          onClick={() => setSidebarOpen(true)}
-        >
-          <span className="sr-only">Open sidebar</span>
-          <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-        </button>
-
-        {/* App title and subtitle */}
-        <div className="flex flex-col">
-          <h1 className="text-xl font-bold text-gray-900">AyurMantra</h1>
-          <p className="text-xs text-gray-500">Ayurvedic Health Dashboard</p>
-        </div>
-      </div>
-
-      <div className="flex items-center space-x-4">
-        {/* Language switcher */}
-        <div className="relative">
-          <div className="flex items-center space-x-1 rounded-md border border-gray-300 bg-white px-3 py-1.5">
-            {languages.map((lang) => (
-              <button
-                key={lang.code}
-                className={`px-1 text-sm ${language === lang.code ? 'font-semibold text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}
-                onClick={() => setLanguage(lang.code)}
-              >
-                {lang.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* User avatar - Clickable to navigate to Profile */}
-        <button
-          onClick={() => navigate('/profile')}
-          className="relative hover:opacity-80 transition-opacity focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 rounded-full"
-          aria-label="Go to profile"
-        >
-          <div className="h-8 w-8 rounded-full bg-gradient-to-br from-blue-500 to-green-500 flex items-center justify-center text-white font-semibold text-sm">
-            PP
-          </div>
-          <div className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-white bg-green-500"></div>
-        </button>
-      </div>
-    </header>
-  )
+export default function Header({ setSidebarOpen }) {
+  const { profile } = useUser()
+  const { logout } = useAuth()
+  const [open,setOpen] = useState(false)
+  const menu = useRef(null)
+  const toggle = useRef(null)
+  useEffect(()=>{
+    if (!open) return
+    const outside = e => { if (!menu.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown',outside)
+    return () => document.removeEventListener('pointerdown',outside)
+  },[open])
+  const signOut = async () => {
+    if (!confirm('Sign out of AyurMantra?')) return
+    try { await logout() } catch { toast.error('Sign-out failed. Try again.') }
+  }
+  return <header className="topbar">
+    <button className="lg:hidden p-2" aria-label="Open menu" onClick={() => setSidebarOpen(true)}><FiMenu size={22}/></button>
+    <img className="lg:hidden" width="153" src="/branding/ayurmantra.svg" alt="AyurMantra" />
+    <time className="hidden lg:block">{new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</time>
+    <div ref={menu} className="relative"
+      onBlur={e=>{if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)}}
+      onKeyDown={e=>{if (e.key==='Escape') { setOpen(false); toggle.current.focus() }}}>
+      <button ref={toggle} aria-label="Account menu" aria-expanded={open} aria-controls="account-links"
+        className="flex gap-2 items-center" onClick={()=>setOpen(v=>!v)}>
+        <span className="hidden sm:block truncate max-w-48">{profile.name}</span>
+        <span className="rounded-full bg-emerald-50 p-3"><FiUser size={18}/></span><FiChevronDown/>
+      </button>
+      {open && <nav id="account-links" className="account-links" aria-label="Account">
+        <Link onClick={()=>setOpen(false)} to="/profile"><FiUser/>My Profile</Link>
+        <Link onClick={()=>setOpen(false)} to="/settings"><FiSettings/>Settings</Link>
+        <button onClick={signOut}><FiLogOut/>Sign out</button>
+      </nav>}
+    </div>
+  </header>
 }
-
-export default Header

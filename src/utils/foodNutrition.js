@@ -1,16 +1,7 @@
 export const FOOD_COLUMN_MAP = {
-  dishName: 'Dish Name',
-  calories: 'Calories (kcal)',
-  carbohydrates: 'Carbohydrates (g)',
-  protein: 'Protein (g)',
-  fats: 'Fats (g)',
-  freeSugar: 'Free Sugar (g)',
-  fiber: 'Fiber (g)',
-  sodium: 'Sodium (mg)',
-  calcium: 'Calcium (mg)',
-  iron: 'Iron (mg)',
-  vitaminC: 'Vitamins C (mg)',
-  folate: 'Folate (μ g)'
+  dishName: 'dish_name', calories: 'calories', carbohydrates: 'carbs', protein: 'protein',
+  fats: 'fat', freeSugar: 'free_sugar', fiber: 'fibre', sodium: 'sodium',
+  calcium: 'calcium', iron: 'iron', vitaminC: 'vitamin_c', folate: 'folate'
 }
 
 export const FOOD_NUTRIENT_FIELDS = [
@@ -27,63 +18,34 @@ export const FOOD_NUTRIENT_FIELDS = [
   { key: 'folate', label: 'Folate', unit: 'mcg' }
 ]
 
-const toNumber = (value) => {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : 0
+function number(value) {
+  if (value == null || String(value).trim() === '') return null
+  return Number.isFinite(Number(value)) ? Number(value) : null
 }
 
-export const mapFoodRow = (row) => ({
+const nutrients = calculate => Object.fromEntries(
+  FOOD_NUTRIENT_FIELDS.map(({key}) => [key, calculate(key)])
+)
+
+export const mapFoodRow = row => ({
   id: row.id,
-  createdAt: row.created_at,
-  dishName: row[FOOD_COLUMN_MAP.dishName] || '',
-  calories: toNumber(row[FOOD_COLUMN_MAP.calories]),
-  carbohydrates: toNumber(row[FOOD_COLUMN_MAP.carbohydrates]),
-  protein: toNumber(row[FOOD_COLUMN_MAP.protein]),
-  fats: toNumber(row[FOOD_COLUMN_MAP.fats]),
-  freeSugar: toNumber(row[FOOD_COLUMN_MAP.freeSugar]),
-  fiber: toNumber(row[FOOD_COLUMN_MAP.fiber]),
-  sodium: toNumber(row[FOOD_COLUMN_MAP.sodium]),
-  calcium: toNumber(row[FOOD_COLUMN_MAP.calcium]),
-  iron: toNumber(row[FOOD_COLUMN_MAP.iron]),
-  vitaminC: toNumber(row[FOOD_COLUMN_MAP.vitaminC]),
-  folate: toNumber(row[FOOD_COLUMN_MAP.folate])
+  dishName: row.dish_name?.trim() || 'Name unavailable',
+  ...nutrients(key => number(row[FOOD_COLUMN_MAP[key]]))
 })
 
-export const scaleFoodNutrition = (food, quantity) => {
-  const multiplier = toNumber(quantity) / 100
-
-  return FOOD_NUTRIENT_FIELDS.reduce(
-    (acc, field) => {
-      const scaledValue = Number((toNumber(food[field.key]) * multiplier).toFixed(2))
-      acc[field.key] = scaledValue
-      return acc
-    },
-    { quantity: toNumber(quantity) }
-  )
+export function scaleFoodNutrition(food, grams) {
+  const quantity = number(grams) > 0 ? Number(grams) : null
+  return {
+    quantity,
+    ...nutrients(key => quantity && number(food[key]) !== null
+      ? Math.round(food[key] * quantity * (1 + Number.EPSILON)) / 100 : null)
+  }
 }
 
-export const aggregateNutrition = (foodLog) =>
-  foodLog.reduce(
-    (acc, item) => {
-      FOOD_NUTRIENT_FIELDS.forEach((field) => {
-        acc[field.key] += toNumber(item[field.key])
-      })
-      return acc
-    },
-    {
-      calories: 0,
-      carbohydrates: 0,
-      protein: 0,
-      fats: 0,
-      freeSugar: 0,
-      fiber: 0,
-      sodium: 0,
-      calcium: 0,
-      iron: 0,
-      vitaminC: 0,
-      folate: 0
-    }
-  )
+export const aggregateNutrition = items => nutrients(key =>
+  items.length && items.every(item => Number.isFinite(item[key]))
+    ? items.reduce((sum, item) => sum + item[key], 0) : null
+)
 
 export const DAILY_TARGETS = {
   calories: 2200,

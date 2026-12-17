@@ -17,7 +17,7 @@ const FoodDatabase = () => {
     removeFoodFromLog,
     clearFoodLog,
     foodSearchLoading,
-    foodLogLoading
+    foodLogError, loadFoodLog, popularFoodsError, loadPopularFoods, foodLogLoading
   } = useDiet()
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -30,6 +30,7 @@ const FoodDatabase = () => {
   const [expandedLogItems, setExpandedLogItems] = useState({})
 
   useEffect(() => {
+    if (selectedFood?.dishName === searchQuery) return
     let isMounted = true
 
     const runSearch = async () => {
@@ -43,10 +44,10 @@ const FoodDatabase = () => {
         if (isMounted) {
           setSearchResults(results)
         }
-      } catch (error) {
+      } catch {
         if (isMounted) {
           setSearchResults([])
-          toast.error(error.message || 'Unable to search foods.')
+          toast.error('Unable to search foods.')
         }
       }
     }
@@ -57,7 +58,7 @@ const FoodDatabase = () => {
       isMounted = false
       clearTimeout(timeoutId)
     }
-  }, [searchQuery])
+  }, [searchQuery, selectedFood, searchFoods])
 
   const scaledNutrition = useMemo(() => {
     if (!selectedFood) {
@@ -78,6 +79,7 @@ const FoodDatabase = () => {
 
   const handleAddFood = async () => {
     if (!selectedFood) return
+    if (!Number.isFinite(Number(quantity)) || quantity <= 0) return toast.error("Enter a positive weight in grams.")
 
     setAddingFood(true)
 
@@ -94,8 +96,8 @@ const FoodDatabase = () => {
       setQuantity(100)
       setMealTime('morning')
       setSelectedFoodNutritionOpen(false)
-    } catch (error) {
-      toast.error(error.message || 'Unable to add food.')
+    } catch {
+      toast.error('Unable to add food.')
     } finally {
       setAddingFood(false)
     }
@@ -109,8 +111,8 @@ const FoodDatabase = () => {
     try {
       await removeFoodFromLog(logId)
       toast.success('Logged food deleted.')
-    } catch (error) {
-      toast.error(error.message || 'Unable to delete this logged item.')
+    } catch {
+      toast.error('Unable to delete this logged item.')
     }
   }
 
@@ -122,8 +124,8 @@ const FoodDatabase = () => {
     try {
       await clearFoodLog()
       toast.success("Today's food log cleared.")
-    } catch (error) {
-      toast.error(error.message || "Unable to clear today's log.")
+    } catch {
+      toast.error("Unable to clear today's log.")
     }
   }
 
@@ -137,24 +139,24 @@ const FoodDatabase = () => {
   return (
     <div className="max-w-7xl mx-auto">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900">Food Database</h1>
+        <h1 className="text-3xl font-bold text-gray-900">Food log</h1>
         <p className="text-gray-600 mt-2">
-          Search foods from Supabase, scale nutrients by quantity, and track your daily intake.
+          Find a dish, enter your portion in grams and add it to today’s log.
         </p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
         <div className="xl:col-span-2 space-y-6 min-w-0">
-          <div className="bg-white rounded-2xl shadow-md p-6 border border-gray-100">
+          <div className="bg-white rounded-2xl p-6 border border-gray-100">
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-700 mb-2">Search for food</label>
               <div className="relative">
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => {setSelectedFood(null); setSearchQuery(event.target.value)}}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                  placeholder="Search dish name from your Supabase foods table"
+                  aria-label="Search foods" placeholder="Search for a dish…"
                 />
                 {searchQuery && (
                   <button
@@ -162,7 +164,7 @@ const FoodDatabase = () => {
                       setSearchQuery('')
                       setSearchResults([])
                     }}
-                    className="absolute right-3 top-3 text-gray-400 hover:text-gray-600"
+                    aria-label="Clear search" className="absolute right-3 top-3 text-gray-400 hover:text-gray-600"
                   >
                     x
                   </button>
@@ -172,8 +174,10 @@ const FoodDatabase = () => {
 
             {foodSearchLoading && <div className="text-sm text-gray-500">Searching foods...</div>}
 
+            {!foodSearchLoading && searchQuery.trim() && !selectedFood && !searchResults.length &&
+              <p className="text-sm text-gray-600 mt-2">No matches yet. Try a shorter name.</p>}
             {searchResults.length > 0 && (
-              <div className="mt-4 border border-gray-200 rounded-lg max-h-72 overflow-y-auto">
+              <div className="mt-4 border border-gray-200 rounded-lg max-h-72 overflow-y-auto results-list">
                 {searchResults.map((food) => (
                   <button
                     key={food.id}
@@ -184,7 +188,7 @@ const FoodDatabase = () => {
                     <div className="flex flex-wrap justify-between items-center gap-4">
                       <div className="min-w-0">
                         <div className="font-medium text-gray-900 break-words">{food.dishName}</div>
-                        <div className="text-sm text-gray-600">{food.calories.toFixed(1)} kcal per 100g</div>
+                        <div className="text-sm text-gray-600">{food.calories?.toFixed(1) ?? '—'} kcal per 100g</div>
                       </div>
                       <div className="text-sm text-green-700 font-medium">Select</div>
                     </div>
@@ -199,7 +203,7 @@ const FoodDatabase = () => {
                   <div className="min-w-0">
                     <h3 className="text-xl font-semibold text-gray-900 break-words">{selectedFood.dishName}</h3>
                     <p className="text-sm text-gray-600">
-                      All nutrition values are available in the dropdown and scaled from the foods table per 100g.
+                      Estimates use your portion size. A dash means a value is unavailable.
                     </p>
                   </div>
                   <button
@@ -207,7 +211,7 @@ const FoodDatabase = () => {
                       setSelectedFood(null)
                       setSelectedFoodNutritionOpen(false)
                     }}
-                    className="text-gray-400 hover:text-gray-600"
+                    aria-label="Close dish" className="text-gray-400 hover:text-gray-600"
                   >
                     x
                   </button>
@@ -218,7 +222,7 @@ const FoodDatabase = () => {
                   <div className="flex flex-wrap gap-2">
                     {MEAL_TIMES.map((value) => (
                       <button
-                        key={value}
+                        key={value} aria-pressed={mealTime===value}
                         type="button"
                         onClick={() => setMealTime(value)}
                         className={`rounded-full px-4 py-2 text-sm font-medium border transition ${
@@ -235,21 +239,25 @@ const FoodDatabase = () => {
 
                 <div className="mb-5">
                   <label className="block text-sm font-medium text-gray-700 mb-2">Quantity (grams)</label>
+                  <div className="flex gap-2 mb-3">
+                    {[50,100,200].map(g=><button key={g} aria-pressed={Number(quantity)===g}
+                      className="prompt-chip" onClick={()=>setQuantity(g)}>{g} g</button>)}
+                  </div>
                   <div className="flex items-center">
-                    <button
+                    <button aria-label="Decrease by 10 grams"
                       onClick={() => setQuantity((prev) => Math.max(1, prev - 10))}
                       className="h-11 w-11 rounded-l-lg border border-gray-300 bg-white flex items-center justify-center hover:bg-gray-100"
                     >
                       -
                     </button>
                     <input
-                      type="number"
+                      aria-label="Portion in grams" min="1" type="number"
                       value={quantity}
-                      onChange={(event) => setQuantity(Math.max(1, parseInt(event.target.value, 10) || 1))}
+                      onChange={(event) => setQuantity(event.target.value)}
                       className="h-11 w-full border-y border-gray-300 text-center min-w-0"
                     />
                     <button
-                      onClick={() => setQuantity((prev) => prev + 10)}
+                      aria-label="Increase by 10 grams" onClick={() => setQuantity((prev) => Number(prev) + 10)}
                       className="h-11 w-11 rounded-r-lg border border-gray-300 bg-white flex items-center justify-center hover:bg-gray-100"
                     >
                       +
@@ -260,7 +268,7 @@ const FoodDatabase = () => {
                 <div className="rounded-xl border border-gray-200 bg-white p-4 mb-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <h4 className="font-semibold text-gray-900">Nutrition Details</h4>
+                      <h4 className="font-semibold text-gray-900">Nutrition · {scaledNutrition.calories?.toFixed(1) ?? '—'} kcal</h4>
                       <p className="text-sm text-gray-600">Open the dropdown to view all nutrients for this serving.</p>
                     </div>
                     <button
@@ -278,7 +286,7 @@ const FoodDatabase = () => {
                         <div key={field.key} className="rounded-xl bg-gray-50 border border-gray-200 p-4 min-w-0">
                           <div className="text-sm text-gray-500">{field.label}</div>
                           <div className="text-lg font-semibold text-gray-900 break-words">
-                            {scaledNutrition[field.key].toFixed(2)} {field.unit}
+                            {scaledNutrition[field.key]?.toFixed(2) ?? '—'} {field.unit}
                           </div>
                         </div>
                       ))}
@@ -299,8 +307,9 @@ const FoodDatabase = () => {
             )}
           </div>
 
-          <div className="bg-white rounded-2xl shadow-md p-6 border border-gray-100">
-            <h3 className="font-semibold text-gray-900 mb-4">Popular Food Items</h3>
+          <div className="bg-white rounded-2xl p-6 border border-gray-100">
+            <h3 className="font-semibold text-gray-900 mb-4">Browse foods</h3>
+            {popularFoodsError && <button onClick={loadPopularFoods}>Couldn’t load foods. Retry</button>}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {popularFoods.map((food) => (
                 <button
@@ -309,13 +318,13 @@ const FoodDatabase = () => {
                   className="p-4 border border-gray-200 rounded-xl hover:bg-gray-50 text-left min-w-0"
                 >
                   <div className="font-medium text-gray-900 break-words">{food.dishName}</div>
-                  <div className="text-sm text-gray-500 mt-1">{food.calories.toFixed(1)} kcal / 100g</div>
+                  <div className="text-sm text-gray-500 mt-1">{food.calories?.toFixed(1) ?? '—'} kcal / 100g</div>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl shadow-md p-6 border border-gray-100">
+          <div className="bg-white rounded-2xl p-6 border border-gray-100">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
               <h3 className="font-semibold text-gray-900">Logged Items ({foodLog.length})</h3>
               {foodLogLoading && <span className="text-sm text-gray-500">Refreshing...</span>}
@@ -332,14 +341,14 @@ const FoodDatabase = () => {
                         <div className="min-w-0">
                           <h4 className="font-semibold text-gray-900 break-words">{item.dishName}</h4>
                           <div className="text-sm text-gray-600 capitalize break-words">
-                            {item.mealTime} | {item.quantity}g | {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {item.mealTime} | {item.quantity ? item.quantity+' g' : 'Quantity unavailable'} | {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </div>
                         </div>
                         <button
-                          onClick={() => handleRemoveLoggedItem(item.id)}
-                          className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                          aria-label={"Remove "+item.dishName} onClick={() => handleRemoveLoggedItem(item.id)}
+                          className="rounded-lg p-2 text-red-700 hover:bg-red-50 hover:text-red-600"
                         >
-                          x
+                          Remove
                         </button>
                       </div>
 
@@ -359,7 +368,7 @@ const FoodDatabase = () => {
                             <div key={field.key} className="rounded-xl bg-white border border-gray-200 p-3 min-w-0">
                               <div className="text-xs text-gray-500">{field.label}</div>
                               <div className="text-sm font-semibold text-gray-900 break-words">
-                                {Number(item[field.key] || 0).toFixed(2)} {field.unit}
+                                {item[field.key]?.toFixed(2) ?? '—'} {field.unit}
                               </div>
                             </div>
                           ))}
@@ -371,19 +380,19 @@ const FoodDatabase = () => {
               </div>
             ) : (
               <div className="rounded-2xl border border-dashed border-gray-300 p-8 text-center text-gray-500">
-                No foods logged today. Search above and add your first meal.
+                {foodLogError ? 'Log unavailable' : 'No foods logged yet. Add your first meal above.'}
               </div>
             )}
           </div>
         </div>
 
         <div className="space-y-6 min-w-0">
-          <FoodLogger
+          {foodLogError ? <button className="panel" onClick={() => loadFoodLog()}>Couldn’t load today’s log. Retry</button> : !foodLogLoading && <FoodLogger
             todayLog={foodLog}
             nutritionSummary={nutritionSummary}
             dailyTargets={dailyTargets}
             onClearLog={handleClearAll}
-          />
+          />}
         </div>
       </div>
     </div>

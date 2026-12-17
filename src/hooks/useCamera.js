@@ -1,3 +1,4 @@
+import {useState} from 'react'
 /**
  * Camera hook placeholder for future implementation
  * Currently returns mock data for demonstration
@@ -62,7 +63,7 @@ const useCamera = () => {
   }
 
   // Mock function to analyze food from image
-  const analyzeFoodFromImage = (imageData) => {
+  const analyzeFoodFromImage = () => {
     setCameraState(prev => ({ ...prev, isLoading: true }))
 
     return new Promise((resolve) => {

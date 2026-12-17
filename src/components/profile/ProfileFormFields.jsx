@@ -1,14 +1,9 @@
 import React from 'react'
 
-export const GENDER_OPTIONS = [
+const GENDER_OPTIONS = [
   { value: 'male', label: 'Male' },
   { value: 'female', label: 'Female' },
   { value: 'other', label: 'Other' }
-]
-
-export const ROLE_OPTIONS = [
-  { value: 'user', label: 'User' },
-  { value: 'doctor', label: 'Doctor' }
 ]
 
 const inputClassName =
@@ -31,7 +26,7 @@ const ProfileFormFields = ({ formData, onChange, email, disabled = false }) => {
           name="name"
           type="text"
           value={formData.name}
-          onChange={handleFieldChange}
+          required onChange={handleFieldChange}
           disabled={disabled}
           className={inputClassName}
           placeholder="Enter your full name"
@@ -62,7 +57,7 @@ const ProfileFormFields = ({ formData, onChange, email, disabled = false }) => {
           type="number"
           min="1"
           value={formData.age}
-          onChange={handleFieldChange}
+          required onChange={handleFieldChange}
           disabled={disabled}
           className={inputClassName}
           placeholder="Age"
@@ -77,32 +72,12 @@ const ProfileFormFields = ({ formData, onChange, email, disabled = false }) => {
           id="gender"
           name="gender"
           value={formData.gender}
-          onChange={handleFieldChange}
+          required onChange={handleFieldChange}
           disabled={disabled}
           className={inputClassName}
         >
           <option value="">Select gender</option>
           {GENDER_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label htmlFor="role" className="block text-sm font-medium text-gray-700 mb-2">
-          Role
-        </label>
-        <select
-          id="role"
-          name="role"
-          value={formData.role}
-          onChange={handleFieldChange}
-          disabled={disabled}
-          className={inputClassName}
-        >
-          {ROLE_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -120,7 +95,7 @@ const ProfileFormFields = ({ formData, onChange, email, disabled = false }) => {
           type="number"
           min="1"
           value={formData.height}
-          onChange={handleFieldChange}
+          required onChange={handleFieldChange}
           disabled={disabled}
           className={inputClassName}
           placeholder="Height in cm"
@@ -138,7 +113,7 @@ const ProfileFormFields = ({ formData, onChange, email, disabled = false }) => {
           min="1"
           step="0.1"
           value={formData.weight}
-          onChange={handleFieldChange}
+          required onChange={handleFieldChange}
           disabled={disabled}
           className={inputClassName}
           placeholder="Weight in kg"

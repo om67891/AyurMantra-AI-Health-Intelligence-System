@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 
 /**
  * Mock geolocation hook for seasonal detection
@@ -55,7 +55,7 @@ const useGeolocation = () => {
   }
 
   // Mock function to get location
-  const getLocation = () => {
+  const getLocation = useCallback(() => {
     setLocation(prev => ({ ...prev, loading: true }))
 
     // Simulate API call delay
@@ -85,7 +85,7 @@ const useGeolocation = () => {
           loading: false,
           error: null
         })
-      } catch (error) {
+      } catch {
         setLocation(prev => ({
           ...prev,
           loading: false,
@@ -93,7 +93,7 @@ const useGeolocation = () => {
         }))
       }
     }, 1000)
-  }
+  }, [])
 
   // Get season name from season code
   const getSeasonName = (seasonCode) => {
@@ -135,8 +135,9 @@ const useGeolocation = () => {
   }
 
   useEffect(() => {
-    getLocation()
-  }, [])
+    const timer = setTimeout(getLocation, 0)
+    return () => clearTimeout(timer)
+  }, [getLocation])
 
   return {
     ...location,

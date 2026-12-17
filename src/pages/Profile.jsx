@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import { scoreShares } from '../utils/doshaCalculator'
+import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useUser } from '../context/UserContext'
@@ -20,28 +21,11 @@ const Profile = () => {
     doshaScores,
     healthMetrics,
     saveProfile,
-    profileLoading
+    profileLoading, profileError, assessmentError, assessmentLoading
   } = useUser()
 
-  const [formData, setFormData] = useState({
-    name: '',
-    age: '',
-    gender: '',
-    role: 'user',
-    height: '',
-    weight: ''
-  })
-
-  useEffect(() => {
-    setFormData({
-      name: profile.name || '',
-      age: profile.age || '',
-      gender: profile.gender || '',
-      role: profile.role || 'user',
-      height: profile.height || '',
-      weight: profile.weight || ''
-    })
-  }, [profile])
+  const [edits,setFormData] = useState({})
+  const formData = {...profile,...edits}
 
   const getInitials = () =>
     (profile.name || 'Guest User')
@@ -52,18 +36,7 @@ const Profile = () => {
       .toUpperCase()
       .slice(0, 2)
 
-  const getDoshaPercentages = () => {
-    const total = doshaScores.vata + doshaScores.pitta + doshaScores.kapha
-    if (total === 0) return { vata: 0, pitta: 0, kapha: 0 }
-
-    return {
-      vata: Math.round((doshaScores.vata / total) * 100),
-      pitta: Math.round((doshaScores.pitta / total) * 100),
-      kapha: Math.round((doshaScores.kapha / total) * 100)
-    }
-  }
-
-  const doshaPercentages = getDoshaPercentages()
+  const shares = scoreShares(doshaScores)
 
   const handleFieldChange = (field, value) => {
     setFormData((prev) => ({
@@ -78,32 +51,30 @@ const Profile = () => {
     try {
       await saveProfile(formData)
       toast.success('Profile updated successfully.')
-    } catch (error) {
-      toast.error(error.message || 'Unable to update profile.')
+    } catch {
+      toast.error('Unable to update profile.')
     }
   }
 
+  if (profileError) return <button onClick={() => location.reload()}>Profile unavailable. Retry</button>
   return (
     <div className="max-w-6xl mx-auto space-y-8">
       <div>
         <h1 className="text-3xl font-bold text-gray-900">Profile</h1>
-        <p className="text-gray-600 mt-2">View and update the details stored against your authenticated user ID.</p>
+        <p className="text-gray-600 mt-2">Manage your personal details and review your latest assessment.</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-8">
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+      <div className="grid grid-cols-1 lg:grid-cols-1 gap-8">
+        <div className="min-w-0 space-y-8">
+          <div className="bg-white rounded-2xl border border-gray-200 p-6">
             <div className="flex flex-col md:flex-row items-start md:items-center gap-6">
-              <div className="h-24 w-24 rounded-full bg-gradient-to-br from-blue-500 to-green-500 flex items-center justify-center text-white text-3xl font-bold">
+              <div className="h-24 w-24 rounded-full bg-green-700 flex items-center justify-center text-white text-3xl font-bold">
                 {getInitials()}
               </div>
 
               <div className="flex-1">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
-                    <div className="inline-flex items-center px-3 py-1 rounded-full bg-blue-100 text-blue-800 text-sm font-medium mb-3">
-                      {profile.role === 'doctor' ? 'Doctor Profile' : 'User Profile'}
-                    </div>
                     <h2 className="text-2xl font-bold text-gray-900">{profile.name}</h2>
                     <div className="flex items-center text-gray-600 mt-1">
                       <svg className="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -111,28 +82,17 @@ const Profile = () => {
                       </svg>
                       <span>{profile.email}</span>
                     </div>
-                    <div className="flex items-center text-gray-600 mt-1">
-                      <svg className="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                      </svg>
-                      <span>User ID: {profile.id || 'Not available'}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center">
-                    <div className="h-3 w-3 rounded-full bg-green-500 mr-2"></div>
-                    <span className="text-sm font-medium text-gray-700">Active</span>
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+          <div className="bg-white rounded-2xl border border-gray-200 p-6">
             <div className="flex items-center justify-between mb-6 gap-4">
               <div>
                 <h3 className="text-xl font-semibold text-gray-900">Basic Details</h3>
-                <p className="text-sm text-gray-600 mt-1">These values are saved in your Supabase `profile` table.</p>
+                <p className="text-sm text-gray-600 mt-1">Update your details below.</p>
               </div>
               <div className="rounded-xl bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-600">
                 Created:{' '}
@@ -198,7 +158,7 @@ const Profile = () => {
             </form>
           </div>
 
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+          <div className="bg-white rounded-2xl border border-gray-200 p-6">
             <div className="flex items-center mb-6">
               <div className="h-10 w-10 rounded-lg bg-amber-100 flex items-center justify-center mr-3">
                 <svg className="h-5 w-5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -208,9 +168,9 @@ const Profile = () => {
               <h3 className="text-xl font-semibold text-gray-900">Ayurvedic Profile</h3>
             </div>
 
-            {prakriti ? (
+            {assessmentLoading ? <p>Loading…</p> : assessmentError ? <p>Assessment unavailable</p> : prakriti ? (
               <div className="space-y-6">
-                <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-xl p-5">
+                <div className="bg-gray-50 border border-amber-200 rounded-xl p-5">
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="text-sm font-medium text-gray-700 mb-1">Your Prakriti</div>
@@ -219,49 +179,49 @@ const Profile = () => {
                         Your dominant Ayurvedic constitution based on the assessment
                       </p>
                     </div>
-                    <div className="h-16 w-16 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 flex items-center justify-center text-white text-xl font-bold">
+                    <div className="h-16 w-16 rounded-full bg-green-700 flex items-center justify-center text-white text-xl font-bold">
                       {prakriti.charAt(0)}
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <h4 className="text-lg font-medium text-gray-900 mb-4">Dosha Balance</h4>
+                  <h4 className="text-lg font-medium text-gray-900 mb-4">Dosha scores</h4>
                   <div className="space-y-4">
                     <div>
                       <div className="flex justify-between text-sm text-gray-600 mb-1">
                         <span>Vata</span>
-                        <span>{doshaPercentages.vata}%</span>
+                        <span>{doshaScores.vata} pts {shares && '· '+shares.vata+'%'}</span>
                       </div>
-                      <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                        <div className="h-full bg-blue-500 rounded-full" style={{ width: `${doshaPercentages.vata}%` }}></div>
+                      <div hidden={!shares} className="h-2 bg-gray-200 rounded-full overflow-hidden">
+                        <div className="h-full bg-blue-500 rounded-full" style={{ width: (shares?.vata ?? 0)+'%' }}></div>
                       </div>
                     </div>
 
                     <div>
                       <div className="flex justify-between text-sm text-gray-600 mb-1">
                         <span>Pitta</span>
-                        <span>{doshaPercentages.pitta}%</span>
+                        <span>{doshaScores.pitta} pts {shares && '· '+shares.pitta+'%'}</span>
                       </div>
-                      <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                        <div className="h-full bg-red-500 rounded-full" style={{ width: `${doshaPercentages.pitta}%` }}></div>
+                      <div hidden={!shares} className="h-2 bg-gray-200 rounded-full overflow-hidden">
+                        <div className="h-full bg-red-500 rounded-full" style={{ width: (shares?.pitta ?? 0)+'%' }}></div>
                       </div>
                     </div>
 
                     <div>
                       <div className="flex justify-between text-sm text-gray-600 mb-1">
                         <span>Kapha</span>
-                        <span>{doshaPercentages.kapha}%</span>
+                        <span>{doshaScores.kapha} pts {shares && '· '+shares.kapha+'%'}</span>
                       </div>
-                      <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                        <div className="h-full bg-green-500 rounded-full" style={{ width: `${doshaPercentages.kapha}%` }}></div>
+                      <div hidden={!shares} className="h-2 bg-gray-200 rounded-full overflow-hidden">
+                        <div className="h-full bg-green-500 rounded-full" style={{ width: (shares?.kapha ?? 0)+'%' }}></div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-6">
+              <div className="bg-gray-50 border border-blue-200 rounded-xl p-6">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex items-start">
                     <div className="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center mr-4">
@@ -288,47 +248,6 @@ const Profile = () => {
           </div>
         </div>
 
-        <div className="space-y-8">
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
-            <h3 className="text-xl font-semibold text-gray-900 mb-6">Saved Account Summary</h3>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between py-3 border-b border-gray-100">
-                <div className="text-gray-700">Auth UID</div>
-                <div className="font-medium text-gray-900 text-right break-all">{profile.id || 'Not available'}</div>
-              </div>
-              <div className="flex items-center justify-between py-3 border-b border-gray-100">
-                <div className="text-gray-700">Role</div>
-                <div className="font-medium text-gray-900 capitalize">{formatValue(profile.role)}</div>
-              </div>
-              <div className="flex items-center justify-between py-3 border-b border-gray-100">
-                <div className="text-gray-700">Gender</div>
-                <div className="font-medium text-gray-900 capitalize">{formatValue(profile.gender)}</div>
-              </div>
-              <div className="flex items-center justify-between py-3">
-                <div className="text-gray-700">BMI Status</div>
-                <div className="font-medium text-gray-900">{formatValue(healthMetrics.bmiStatus)}</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-gray-50 rounded-2xl border border-gray-200 p-6">
-            <h4 className="text-lg font-medium text-gray-900 mb-4">Storage Details</h4>
-            <div className="space-y-3 text-sm">
-              <div className="flex justify-between">
-                <span className="text-gray-600">Profile Table</span>
-                <span className="font-medium text-gray-900">Supabase</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600">Linked By</span>
-                <span className="font-medium text-gray-900">Auth UID</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600">Last Assessment</span>
-                <span className="font-medium text-gray-900">{prakriti ? 'Completed' : 'Not completed'}</span>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   )

@@ -1,3 +1,4 @@
+import { calculateScores, getDominantDosha } from '../utils/doshaCalculator'
 import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -18,37 +19,6 @@ const normalizeDoshaType = (category) => {
   if (normalized === 'kapha') return 'Kapha'
 
   return category
-}
-
-const calculateScores = (questions, answersByQuestion) =>
-  questions.reduce(
-    (totals, question) => {
-      const selectedOption = answersByQuestion[question.id]
-
-      if (!selectedOption) {
-        return totals
-      }
-
-      totals.vata += selectedOption.scores.vata
-      totals.pitta += selectedOption.scores.pitta
-      totals.kapha += selectedOption.scores.kapha
-
-      return totals
-    },
-    { vata: 0, pitta: 0, kapha: 0 }
-  )
-
-const getDominantDosha = (scores) => {
-  const entries = [
-    ['Vata', scores.vata],
-    ['Pitta', scores.pitta],
-    ['Kapha', scores.kapha]
-  ]
-
-  const highestScore = Math.max(...entries.map(([, score]) => score))
-  const leadingDoshas = entries.filter(([, score]) => score === highestScore).map(([dosha]) => dosha)
-
-  return leadingDoshas.join('-')
 }
 
 const formatAssessmentDate = (value) =>
@@ -97,6 +67,7 @@ const Questionnaire = () => {
   const [currentStep, setCurrentStep] = useState(0)
   const [answersByQuestion, setAnswersByQuestion] = useState({})
   const [loading, setLoading] = useState(true)
+  const [historyError,setHistoryError] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
@@ -108,6 +79,7 @@ const Questionnaire = () => {
       return []
     }
 
+    setHistoryError(false)
     setHistoryLoading(true)
 
     try {
@@ -162,6 +134,7 @@ const Questionnaire = () => {
             )
           `
         )
+        .eq('user_id',userId)
         .in('session_id', sessionIds)
         .order('created_at', { ascending: true })
 
@@ -202,9 +175,9 @@ const Questionnaire = () => {
 
       setAssessmentHistory(mappedHistory)
       return mappedHistory
-    } catch (error) {
-      console.error('Error loading assessment history:', error)
-      toast.error(error.message || 'Unable to load assessment history.')
+    } catch {
+
+      setHistoryError(true)
       setAssessmentHistory([])
       return []
     } finally {
@@ -215,7 +188,7 @@ const Questionnaire = () => {
   useEffect(() => {
     if (!supabase) {
       setLoading(false)
-      setErrorMessage('Supabase is not configured.')
+      setErrorMessage('The assessment is temporarily unavailable.')
       return
     }
 
@@ -250,8 +223,8 @@ const Questionnaire = () => {
       }
 
       if (error) {
-        console.error('Error loading questionnaire:', error)
-        setErrorMessage(error.message || 'Unable to load questionnaire.')
+
+        setErrorMessage('Unable to load questionnaire.')
         setLoading(false)
         return
       }
@@ -348,7 +321,7 @@ const Questionnaire = () => {
         </head>
         <body>
           <div class="header">
-            <h1>Prakriti Assessment Report</h1>
+            <h1>AyurMantra · Prakriti Assessment Report</h1><p>Self-assessment for general information. This is not a diagnosis.</p>
             <div class="grid">
               <div><strong>Name:</strong> ${escapeHtml(profile.name || user?.name || 'Not available')}</div>
               <div><strong>Email:</strong> ${escapeHtml(profile.email || user?.email || 'Not available')}</div>
@@ -406,19 +379,15 @@ const Questionnaire = () => {
       }, 1000)
     }
 
-    iframe.onload = () => {
+    const printOnce = () => {
+      if (!iframe.isConnected || iframe.dataset.printed) return
+      iframe.dataset.printed = 'true'
       iframeWindow.focus()
       iframeWindow.print()
       cleanup()
     }
-
-    window.setTimeout(() => {
-      if (document.body.contains(iframe)) {
-        iframeWindow.focus()
-        iframeWindow.print()
-        cleanup()
-      }
-    }, 500)
+    iframe.onload = printOnce
+    window.setTimeout(printOnce,500)
   }
 
   const persistAssessment = async () => {
@@ -505,9 +474,9 @@ const Questionnaire = () => {
 
     try {
       await persistAssessment()
-    } catch (error) {
-      console.error('Error saving assessment:', error)
-      toast.error(error.message || 'Unable to complete assessment.')
+    } catch {
+
+      toast.error('Unable to complete assessment.')
     } finally {
       setSubmitting(false)
     }
@@ -516,7 +485,7 @@ const Questionnaire = () => {
   if (loading) {
     return (
       <div className="max-w-6xl mx-auto p-4">
-        <div className="bg-white rounded-2xl shadow-md p-8 border border-gray-100">
+        <div className="bg-white rounded-2xl p-8 border border-gray-100">
           <h1 className="text-3xl font-bold text-gray-900">Prakriti Assessment</h1>
           <p className="text-gray-600 mt-2">Loading your questionnaire...</p>
         </div>
@@ -527,9 +496,9 @@ const Questionnaire = () => {
   if (errorMessage) {
     return (
       <div className="max-w-6xl mx-auto p-4">
-        <div className="bg-white rounded-2xl shadow-md p-8 border border-red-100">
+        <div className="bg-white rounded-2xl p-8 border border-red-100">
           <h1 className="text-3xl font-bold text-gray-900">Prakriti Assessment</h1>
-          <p className="text-red-600 mt-3">{errorMessage}</p>
+          <p className="text-red-600 mt-3">{errorMessage}</p><button className="cta mt-4" onClick={() => location.reload()}>Try again</button>
         </div>
       </div>
     )
@@ -538,7 +507,7 @@ const Questionnaire = () => {
   if (!questions.length) {
     return (
       <div className="max-w-6xl mx-auto p-4">
-        <div className="bg-white rounded-2xl shadow-md p-8 border border-gray-100">
+        <div className="bg-white rounded-2xl p-8 border border-gray-100">
           <h1 className="text-3xl font-bold text-gray-900">Prakriti Assessment</h1>
           <p className="text-gray-600 mt-2">No questions are available yet.</p>
         </div>
@@ -551,13 +520,13 @@ const Questionnaire = () => {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Prakriti Assessment</h1>
         <p className="text-gray-600 mt-2">
-          Discover your Ayurvedic constitution through these {questions.length} questions
+          Explore your constitution in {questions.length} questions. This is a self-assessment, not a medical diagnosis.
         </p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-[1.5fr_0.9fr] gap-8">
         <div className="min-w-0">
-          <div className="bg-white rounded-2xl shadow-md p-8 border border-gray-100">
+          <div className="panel quiz-panel">
             <QuestionStep
               question={currentQuestion.question}
               options={currentQuestion.options}
@@ -611,15 +580,15 @@ const Questionnaire = () => {
         </div>
 
         <div className="min-w-0">
-          <div className="bg-white rounded-2xl shadow-md p-6 border border-gray-100">
+          <div className="bg-white rounded-2xl p-6 border border-gray-100">
             <div className="mb-5">
               <h2 className="text-xl font-semibold text-gray-900">Assessment History</h2>
               <p className="text-sm text-gray-600 mt-1">
-                Review earlier tests with date, time, saved dosha totals, and a printable PDF summary.
+                Review your earlier results or print a summary.
               </p>
             </div>
 
-            {historyLoading ? (
+            {historyError ? <button onClick={()=>loadAssessmentHistory(user.id)}>Couldn’t load results. Retry</button> : historyLoading ? (
               <div className="rounded-2xl border border-dashed border-gray-300 p-6 text-center text-gray-500">
                 Loading assessment history...
               </div>
@@ -643,7 +612,7 @@ const Questionnaire = () => {
                         onClick={() => handleDownloadPdf(assessment)}
                         className="rounded-xl bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700"
                       >
-                        Download PDF
+                        Print or save as PDF
                       </button>
                     </div>
 

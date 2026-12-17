@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from 'react';
-import useGeolocation from '../../hooks/useGeolocation';
+import { seasonForMonth } from '../../utils/seasonUtils'
 import { FaSun, FaCloudRain, FaLeaf, FaSnowflake, FaWind } from 'react-icons/fa';
 
 const seasonalData = {
@@ -65,26 +64,16 @@ const seasonalData = {
   },
 };
 
-const SeasonalTips = () => {
-  const location = useGeolocation();
-  const [selectedSeason, setSelectedSeason] = useState('grishma');
-
-  useEffect(() => {
-    if (location.season) {
-      setSelectedSeason(location.season);
-    }
-  }, [location.season]);
-
-  const seasonInfo = seasonalData[selectedSeason];
-
+const SeasonalTips = ({preview = false}) => {
+  const seasonInfo = seasonalData[seasonForMonth(new Date().getMonth())]
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
+    <div className="panel season-panel">
       <div className="flex items-center mb-4">
         {seasonInfo?.icon}
         <h3 className="text-xl font-semibold ml-3">{seasonInfo?.name}</h3>
       </div>
       <ul className="space-y-2">
-        {seasonInfo?.tips.map((tip, index) => (
+        {seasonInfo.tips.slice(0,preview ? 2 : undefined).map((tip, index) => (
           <li key={index} className="flex items-start">
             <span className="text-green-500 mr-2">✓</span>
             <span>{tip}</span>

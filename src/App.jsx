@@ -1,7 +1,7 @@
 import React from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
-import { AuthProvider } from './context/AuthContext'
+import { AuthProvider, useAuth } from './context/AuthContext'
 import { UserProvider } from './context/UserContext'
 import { DietProvider } from './context/DietContext'
 import Layout from './components/common/Layout'
@@ -18,11 +18,16 @@ import Profile from './pages/Profile'
 import Chatbot from './pages/Chatbot'
 import ProtectedRoute from './components/common/ProtectedRoute'
 
+function AccountScope({ children }) {
+  const { user } = useAuth()
+  return <UserProvider key={user?.id || 'guest'}>{children}</UserProvider>
+}
+
 function App() {
   return (
     <Router>
       <AuthProvider>
-        <UserProvider>
+        <AccountScope>
           <DietProvider>
             <Toaster position="top-center" toastOptions={{ duration: 3500 }} />
             <Routes>
@@ -49,7 +54,7 @@ function App() {
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </DietProvider>
-        </UserProvider>
+        </AccountScope>
       </AuthProvider>
     </Router>
   )

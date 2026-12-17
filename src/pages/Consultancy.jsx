@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { useAuth } from '../context/AuthContext'
 import { useUser } from '../context/UserContext'
@@ -97,27 +97,26 @@ const Consultancy = () => {
     error: '',
     permissionState: 'prompt'
   })
-  const [locationPermissionModalOpen, setLocationPermissionModalOpen] = useState(true)
+  const [locationPermissionModalOpen, setLocationPermissionModalOpen] = useState(false)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState('')
   const [clinicSuggestions, setClinicSuggestions] = useState([])
   const [suggestionsLoading, setSuggestionsLoading] = useState(false)
-  const [form, setForm] = useState(() => ({
-    ...INITIAL_FORM,
-    location: DEFAULT_LOCATION.city
-  }))
+  const [form,setForm] = useState(INITIAL_FORM)
+  const [visitError,setVisitError] = useState(false)
 
   const nearbySearchUrl = useMemo(() => {
     const { latitude, longitude } = locationState
     return `https://www.google.com/maps/search/ayurveda+clinics/@${latitude},${longitude},13z`
-  }, [locationState.latitude, locationState.longitude])
+  }, [locationState])
 
-  const loadAppointments = async () => {
+  const loadAppointments = useCallback(async () => {
     if (!supabase || !user?.id) {
       setAppointments([])
       return
     }
 
+    setVisitError(false)
     setAppointmentsLoading(true)
 
     try {
@@ -133,18 +132,18 @@ const Consultancy = () => {
       }
 
       setAppointments((data || []).map(mapAppointmentRow))
-    } catch (error) {
-      console.error('Error loading consultations:', error)
-      toast.error(error.message || 'Unable to load consultation appointments.')
+    } catch {
+
+      setVisitError(true)
       setAppointments([])
     } finally {
       setAppointmentsLoading(false)
     }
-  }
+  }, [user?.id])
 
   useEffect(() => {
     loadAppointments()
-  }, [user?.id])
+  }, [loadAppointments])
 
   useEffect(() => {
     let isMounted = true
@@ -176,7 +175,8 @@ const Consultancy = () => {
             permissionState: status.state
           }))
         }
-      } catch (_error) {
+      } catch {
+        // Some browsers do not expose location permissions.
       }
     }
 
@@ -188,20 +188,13 @@ const Consultancy = () => {
   }, [])
 
   useEffect(() => {
-    setForm((prev) => ({
-      ...prev,
-      location: prev.location || DEFAULT_LOCATION.city
-    }))
-  }, [])
-
-  useEffect(() => {
     let isMounted = true
 
     const setupMap = async () => {
       if (!GOOGLE_MAPS_API_KEY || !mapRef.current) {
         setMapReady(false)
         if (!GOOGLE_MAPS_API_KEY) {
-          setMapError('Google Maps API key is missing, so live nearby clinic suggestions are unavailable.')
+          setMapError('Nearby suggestions are unavailable. Enter your clinic manually.')
         }
         return
       }
@@ -229,10 +222,10 @@ const Consultancy = () => {
 
         mapInstanceRef.current = map
         setMapReady(true)
-      } catch (error) {
-        console.error('Error setting up Google Map:', error)
+      } catch {
+
         setMapReady(false)
-        setMapError(error.message || 'Unable to initialize Google Maps right now.')
+        setMapError('Unable to initialize Google Maps right now.')
       }
     }
 
@@ -241,7 +234,7 @@ const Consultancy = () => {
     return () => {
       isMounted = false
     }
-  }, [locationState.latitude, locationState.longitude])
+  }, [locationState])
 
   useEffect(() => {
     if (!mapReady || !mapInstanceRef.current || !window.google?.maps?.places) {
@@ -338,10 +331,6 @@ const Consultancy = () => {
           error: '',
           permissionState: 'granted'
         })
-        setForm((prev) => ({
-          ...prev,
-          location: prev.location === DEFAULT_LOCATION.city ? 'Your area' : prev.location
-        }))
         setLocationPermissionModalOpen(false)
       },
       () => {
@@ -420,11 +409,15 @@ const Consultancy = () => {
       return
     }
 
-    if (!form.clinicName || !form.appointmentDate || !form.appointmentTime || !form.location) {
+    if (!form.clinicName.trim() || !form.appointmentDate || !form.appointmentTime || !form.location.trim()) {
       toast.error('Please fill clinic name, date, time, and location.')
       return
     }
 
+    if (new Date(form.appointmentDate+'T'+form.appointmentTime) <= new Date()) {
+      toast.error('Choose a future date and time.')
+      return
+    }
     setSaving(true)
 
     try {
@@ -462,28 +455,26 @@ const Consultancy = () => {
       const emailResult = await sendEmailNotification({
         ...mappedAppointment,
         email: profile.email || user.email || ''
-      })
+      }).catch(() => ({failed:true}))
 
+      if (emailResult.failed) toast('Visit saved. Email could not be sent.')
       if (emailResult.sent) {
         toast.success('Consultation saved and email notification sent.')
       } else if (emailResult.skipped) {
-        toast.success('Consultation saved. Configure VITE_CONSULTATION_EMAIL_ENDPOINT to send email notifications.')
+        toast.success('Visit saved to your records.')
       }
 
-      setForm({
-        ...INITIAL_FORM,
-        location: locationState.city || DEFAULT_LOCATION.city
-      })
-    } catch (error) {
-      console.error('Error saving consultation:', error)
-      toast.error(error.message || 'Unable to save consultation right now.')
+      setForm(INITIAL_FORM)
+    } catch {
+
+      toast.error('Unable to save consultation right now.')
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <div className="max-w-7xl mx-auto min-w-0">
+    <div className="visits max-w-7xl mx-auto min-w-0">
       {locationPermissionModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/45 p-4">
           <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl">
@@ -526,7 +517,7 @@ const Consultancy = () => {
               <button
                 type="button"
                 onClick={requestUserLocation}
-                className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 sm:w-auto"
+                className="w-full rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 sm:w-auto"
               >
                 {locationState.permissionState === 'denied' ? 'Retry location access' : 'Access location'}
               </button>
@@ -535,40 +526,14 @@ const Consultancy = () => {
         </div>
       )}
 
-      <div className="mb-8 rounded-[2rem] border border-emerald-100 bg-gradient-to-br from-white via-emerald-50 to-amber-50 p-8 shadow-lg shadow-emerald-100/70 min-w-0">
-        <div className="flex flex-col gap-6 xl:flex-row xl:items-end xl:justify-between">
-          <div className="max-w-3xl min-w-0">
-            <p className="inline-flex rounded-full border border-emerald-200 bg-white/80 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">
-              Consultancy
-            </p>
-            <h1 className="mt-4 text-4xl font-bold tracking-tight text-gray-900 break-words">
-              Plan and track your Ayurvedic consultations in one place
-            </h1>
-            <p className="mt-3 text-base text-gray-600">
-              Explore nearby Ayurveda clinics, save appointment details with time and location, and send a confirmation email when your notification endpoint is configured.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-            <div className="rounded-2xl border border-white bg-white/85 p-4 shadow-sm min-w-0">
-              <div className="text-xs uppercase tracking-wide text-gray-500">Logged in as</div>
-              <div className="mt-2 text-lg font-semibold text-gray-900 break-words">
-                {profile.name || user?.name || 'User'}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-white bg-white/85 p-4 shadow-sm min-w-0">
-              <div className="text-xs uppercase tracking-wide text-gray-500">Notification Email</div>
-              <div className="mt-2 text-lg font-semibold text-gray-900 break-words">
-                {profile.email || user?.email || 'Not available'}
-              </div>
-            </div>
-          </div>
-        </div>
+      <div className="mb-7">
+        <h1>Consultations</h1>
+        <p className="mt-3 text-gray-600">Keep your visit details in one place. Contact the clinic directly to book or confirm your appointment.</p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-8 min-w-0">
         <div className="space-y-8 min-w-0">
-          <section className="bg-white rounded-[2rem] shadow-md border border-gray-100 overflow-hidden min-w-0">
+          {GOOGLE_MAPS_API_KEY && <section className="panel">
             <div className="p-6 border-b border-gray-100">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-0">
@@ -583,20 +548,20 @@ const Consultancy = () => {
                   href={nearbySearchUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                  className="rounded-xl bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                 >
                   Open in Maps
                 </a>
               </div>
               {locationState.error && <p className="mt-3 text-sm text-amber-700">{locationState.error}</p>}
-              {locationState.permissionState === 'denied' && (
+              {locationState.permissionState !== 'granted' && (
                 <div className="mt-3 flex flex-wrap gap-3">
                   <button
                     type="button"
                     onClick={() => setLocationPermissionModalOpen(true)}
                     className="rounded-xl border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-50"
                   >
-                    Enable location access
+                    Use my location
                   </button>
                 </div>
               )}
@@ -670,7 +635,7 @@ const Consultancy = () => {
                                 location: clinic.address
                               }))
                             }
-                            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                            className="rounded-xl bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                           >
                             Use this clinic
                           </button>
@@ -691,13 +656,13 @@ const Consultancy = () => {
                 )}
               </div>
             )}
-          </section>
+          </section>}
 
-          <section className="bg-white rounded-[2rem] shadow-md border border-gray-100 p-6 min-w-0">
+          <section className="bg-white rounded-2xl border border-gray-100 p-6 min-w-0">
             <div className="mb-5">
-              <h2 className="text-2xl font-semibold text-gray-900">Upcoming Consultation Details</h2>
+              <h2 className="text-2xl font-semibold text-gray-900">Plan a visit</h2>
               <p className="text-gray-600 text-sm mt-1">
-                Add the clinic, date, time, and location of your visit. A confirmation email can be sent after saving.
+                Add the details of your next visit.
               </p>
             </div>
 
@@ -728,7 +693,7 @@ const Consultancy = () => {
                 <label className="block min-w-0">
                   <span className="block text-sm font-medium text-gray-700 mb-2">Appointment Date</span>
                   <input
-                    type="date"
+                    type="date" required
                     value={form.appointmentDate}
                     onChange={(event) => handleChange('appointmentDate', event.target.value)}
                     className="w-full rounded-2xl border border-gray-300 px-4 py-3 focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-100"
@@ -738,7 +703,7 @@ const Consultancy = () => {
                 <label className="block min-w-0">
                   <span className="block text-sm font-medium text-gray-700 mb-2">Appointment Time</span>
                   <input
-                    type="time"
+                    type="time" required
                     value={form.appointmentTime}
                     onChange={(event) => handleChange('appointmentTime', event.target.value)}
                     className="w-full rounded-2xl border border-gray-300 px-4 py-3 focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-100"
@@ -783,16 +748,16 @@ const Consultancy = () => {
               </label>
 
               <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4 text-sm text-amber-800">
-                Confirmation emails are sent only if `VITE_CONSULTATION_EMAIL_ENDPOINT` is configured to a working backend or Supabase Edge Function.
+                Saving these details does not book an appointment.
               </div>
 
               <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-2xl bg-emerald-600 px-6 py-3 font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="rounded-2xl bg-green-600 px-6 py-3 font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {saving ? 'Saving appointment...' : 'Save Consultation'}
+                  {saving ? 'Saving appointment...' : 'Save visit'}
                 </button>
               </div>
             </form>
@@ -800,13 +765,13 @@ const Consultancy = () => {
         </div>
 
         <div className="space-y-8 min-w-0">
-          <section className="bg-white rounded-[2rem] shadow-md border border-gray-100 p-6 min-w-0">
+          <section className="bg-white rounded-2xl border border-gray-100 p-6 min-w-0">
             <div className="mb-5">
-              <h2 className="text-2xl font-semibold text-gray-900">Saved Appointments</h2>
-              <p className="text-gray-600 text-sm mt-1">Your upcoming and past consultancy records appear here.</p>
+              <h2 className="text-2xl font-semibold text-gray-900">Saved visits</h2>
+              <p className="text-gray-600 text-sm mt-1">Upcoming and past visits you’ve added.</p>
             </div>
 
-            {appointmentsLoading ? (
+            {visitError ? <button onClick={loadAppointments}>Couldn’t load visits. Retry</button> : appointmentsLoading ? (
               <div className="rounded-2xl border border-dashed border-gray-300 p-6 text-center text-gray-500">
                 Loading appointments...
               </div>

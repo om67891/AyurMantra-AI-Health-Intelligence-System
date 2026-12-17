@@ -1,602 +1,359 @@
-import React, { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { FiCpu, FiRefreshCw, FiSliders, FiTrash2 } from 'react-icons/fi'
+import toast from 'react-hot-toast'
+import { useAuth } from '../../context/AuthContext'
 import { useDiet } from '../../context/DietContext'
 import { useUser } from '../../context/UserContext'
+import { aggregateNutrition } from '../../utils/foodNutrition'
+import { seasonForMonth } from '../../utils/seasonUtils'
 
-const DietChart = () => {
-  const { 
-    dietPlan, 
-    dailyCalories, 
-    updateDietMode, 
-    updateDietPlan,
+const slots = ['morning', 'afternoon', 'evening']
+
+export default function DietChart() {
+  const { session } = useAuth()
+  const {
+    dietPlan,
+    dietPlanMeta,
+    dailyTargets,
+    addItemToDietPlan,
     updateDietItemQuantity,
     removeItemFromDietPlan,
-    addItemToDietPlan,
-    availableFoods
+    saveDietPlan,
+    regenerateDietPlan,
+    generateAiDietPlan,
+    foodHistoryLoading,
+    foodHistoryError,
+    searchFoods,
+    foodSearchLoading
   } = useDiet()
-  
-  const { prakriti } = useUser()
-  const [dietMode, setDietMode] = useState(dietPlan.mode)
-  const [customizing, setCustomizing] = useState(false)
+  const { prakriti, preferences } = useUser()
+  const [busy, setBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
+  const [usePersonalContext, setUsePersonalContext] = useState(true)
+  const [slot, setSlot] = useState('morning')
+  const [results, setResults] = useState(null)
+  const [grams, setGrams] = useState(100)
 
-  // Calculate total calories from diet plan
-  const calculateDietCalories = () => {
-    const allItems = [...dietPlan.morning, ...dietPlan.afternoon, ...dietPlan.evening]
-    return allItems.reduce((total, item) => total + item.calories, 0)
+  const items = slots.flatMap((key) => dietPlan[key] || [])
+  const totals = aggregateNutrition(items)
+  const season = seasonForMonth(new Date().getMonth())
+
+  const generateFromMeals = async () => {
+    if (items.length && !confirm('Replace this draft with your latest logged dishes?')) return
+    setAiError('')
+    if (!(await regenerateDietPlan())) {
+      toast('No usable meal history found. Add dishes manually.')
+    }
   }
 
-  const totalDietCalories = calculateDietCalories()
-  
-  // Calculate difference between planned and actual
-  const calorieDifference = totalDietCalories - dailyCalories.target
-  const caloriePercentage = (totalDietCalories / dailyCalories.target) * 100
-
-  // Determine calorie status
-  const getCalorieStatus = () => {
-    if (caloriePercentage < 90) return { status: 'Under', color: 'text-blue-600', bgColor: 'bg-blue-100' }
-    if (caloriePercentage > 110) return { status: 'Over', color: 'text-red-600', bgColor: 'bg-red-100' }
-    return { status: 'On Track', color: 'text-green-600', bgColor: 'bg-green-100' }
-  }
-
-  const calorieStatus = getCalorieStatus()
-
-  // Handle diet mode change
-  const handleModeChange = (mode) => {
-    setDietMode(mode)
-    updateDietMode(mode)
-  }
-
-  // Handle quantity update
-  const handleQuantityUpdate = (timeSlot, itemId, newQuantity) => {
-    if (newQuantity < 1) return
-    updateDietItemQuantity(timeSlot, itemId, newQuantity)
-  }
-
-  // Handle item removal
-  const handleItemRemove = (timeSlot, itemId) => {
-    removeItemFromDietPlan(timeSlot, itemId)
-  }
-
-  // Handle item addition
-  const handleItemAdd = (timeSlot) => {
-    // Simple dialog for adding food (in real app, this would be a modal)
-    const foodName = prompt('Enter food name:')
-    const calories = parseInt(prompt('Enter calories per 100g:')) || 100
-    const quantity = parseInt(prompt('Enter quantity in grams:')) || 100
-    
-    if (foodName && !isNaN(calories) && !isNaN(quantity)) {
-      const calculatedCalories = Math.round((calories * quantity) / 100)
-      
-      addItemToDietPlan(timeSlot, {
-        name: foodName,
-        quantity,
-        unit: 'g',
-        calories: calculatedCalories,
-        category: 'Custom',
-        time: 'Custom'
+  const generateWithAi = async () => {
+    if (busy) return
+    if (items.length && !confirm('Replace your current draft with a new AI meal plan?')) return
+    setBusy(true)
+    setAiError('')
+    try {
+      await generateAiDietPlan({
+        accessToken: session?.access_token,
+        preferences,
+        consent: usePersonalContext,
+        usePersonalContext
       })
+      toast.success('AI meal plan created from verified food database dishes.')
+    } catch (err) {
+      const msg = err?.message || 'Couldn’t generate AI meal plan right now.'
+      setAiError(msg)
+      toast.error(msg)
+    } finally {
+      setBusy(false)
     }
   }
 
-  // Get prakriti-based dietary advice
+  const save = () => {
+    try {
+      saveDietPlan()
+      toast.success('Plan saved in this browser.')
+    } catch {
+      toast.error('Couldn’t save. Check your browser storage settings.')
+    }
+  }
+
+  const search = async (event) => {
+    event.preventDefault()
+    const query = new FormData(event.currentTarget).get('dish')
+    setResults(null)
+    try {
+      setResults(await searchFoods(query))
+    } catch {
+      toast.error('Search unavailable. Try again.')
+    }
+  }
+
   const getPrakritiAdvice = () => {
-    if (!prakriti) return "Complete your Prakriti assessment for personalized advice."
-    
-    const advice = {
-      'Vata': 'Focus on warm, cooked, and moist foods. Avoid cold, dry, and raw foods.',
-      'Pitta': 'Favor cooling, sweet, and bitter foods. Avoid spicy, sour, and salty foods.',
-      'Kapha': 'Choose light, warm, and dry foods. Avoid heavy, oily, and cold foods.',
-      'Vata-Pitta': 'Balance warming and cooling foods. Avoid extremes of temperature.',
-      'Vata-Kapha': 'Focus on warm, light foods. Avoid cold, heavy foods.',
-      'Pitta-Kapha': 'Favor light, cooling foods. Avoid heavy, heating foods.'
-    }
-    
-    return advice[prakriti] || "Eat according to your hunger and maintain regular meal times."
-  }
+    if (!prakriti) return 'Complete your Prakriti assessment for constitution-tailored Ayurvedic guidance.'
 
-  // Reset to auto-generated diet
-  const resetToAutoDiet = () => {
-    if (window.confirm('Reset to auto-generated diet plan? Your customizations will be lost.')) {
-      // This would ideally reload the default diet plan
-      // For now, just switch back to auto mode
-      handleModeChange('auto')
+    const advice = {
+      Vata: 'Focus on warm, cooked, and moist foods. Moderate cold, dry, and raw foods.',
+      Pitta: 'Favor cooling, sweet, and bitter foods. Moderate very spicy, sour, and salty foods.',
+      Kapha: 'Choose light, warm, and spiced foods. Moderate heavy, oily, and cold foods.',
+      'Vata-Pitta': 'Balance warming and cooling foods. Avoid extremes of temperature and spice.',
+      'Vata-Kapha': 'Focus on warm, light, freshly cooked foods. Moderate cold and heavy foods.',
+      'Pitta-Kapha': 'Favor light, cooling, gently spiced foods. Moderate heavy, fried, or heating foods.'
     }
+
+    return advice[prakriti] || 'Eat according to your hunger and maintain regular meal times.'
   }
 
   return (
-    <div className="space-y-8">
-      {/* Diet Mode Selector */}
-      <div className="bg-white rounded-2xl shadow-md p-6 border border-gray-100">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900">Diet Planning System</h2>
-            <p className="text-gray-600 mt-1">Connected to your calorie tracking and Prakriti profile</p>
-          </div>
-          
-          <div className="flex items-center space-x-2">
-            <span className={`px-3 py-1 rounded-full text-sm font-medium ${calorieStatus.bgColor} ${calorieStatus.color}`}>
-              {calorieStatus.status} Calories
-            </span>
-          </div>
-        </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-          <button
-            onClick={() => handleModeChange('auto')}
-            className={`p-4 rounded-xl border-2 transition-all ${
-              dietMode === 'auto'
-                ? 'border-green-500 bg-green-50'
-                : 'border-gray-200 hover:border-gray-300'
-            }`}
-          >
-            <div className="flex items-center">
-              <div className={`h-8 w-8 rounded-full flex items-center justify-center mr-3 ${
-                dietMode === 'auto' ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-500'
-              }`}>
-                ✅
-              </div>
-              <div className="text-left">
-                <div className="font-semibold text-gray-900">Auto-generated</div>
-                <div className="text-sm text-gray-600">Based on your Prakriti</div>
-              </div>
-            </div>
-          </button>
-
-          <button
-            onClick={() => handleModeChange('custom')}
-            className={`p-4 rounded-xl border-2 transition-all ${
-              dietMode === 'custom'
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-200 hover:border-gray-300'
-            }`}
-          >
-            <div className="flex items-center">
-              <div className={`h-8 w-8 rounded-full flex items-center justify-center mr-3 ${
-                dietMode === 'custom' ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500'
-              }`}>
-                ✏️
-              </div>
-              <div className="text-left">
-                <div className="font-semibold text-gray-900">Customize</div>
-                <div className="text-sm text-gray-600">Edit your diet plan</div>
-              </div>
-            </div>
-          </button>
-
-          <button
-            disabled
-            className="p-4 rounded-xl border-2 border-gray-200 opacity-50 cursor-not-allowed"
-          >
-            <div className="flex items-center">
-              <div className="h-8 w-8 rounded-full bg-gray-100 flex items-center justify-center mr-3 text-gray-500">
-                👨‍⚕️
-              </div>
-              <div className="text-left">
-                <div className="font-semibold text-gray-900">Doctor Review</div>
-                <div className="text-sm text-gray-600">Coming Soon</div>
-              </div>
-            </div>
-          </button>
-        </div>
-
-        {/* Calorie Summary */}
-        <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl p-5 border border-green-200">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="text-center">
-              <div className="text-2xl font-bold text-gray-900">{totalDietCalories}</div>
-              <div className="text-sm text-gray-600">Planned Calories</div>
-            </div>
-            
-            <div className="text-center">
-              <div className="text-2xl font-bold text-gray-900">{dailyCalories.target}</div>
-              <div className="text-sm text-gray-600">Daily Target</div>
-            </div>
-            
-            <div className="text-center">
-              <div className={`text-2xl font-bold ${calorieStatus.color}`}>
-                {calorieDifference > 0 ? '+' : ''}{calorieDifference}
-              </div>
-              <div className="text-sm text-gray-600">Difference</div>
-            </div>
-          </div>
-          
-          <div className="mt-4">
-            <div className="flex justify-between text-sm text-gray-600 mb-2">
-              <span>Calorie Planning Progress</span>
-              <span>{caloriePercentage.toFixed(1)}% of target</span>
-            </div>
-            <div className="h-3 bg-gray-200 rounded-full overflow-hidden">
-              <div 
-                className={`h-full ${calorieStatus.color.replace('text-', 'bg-')}`}
-                style={{ width: `${Math.min(100, caloriePercentage)}%` }}
-              ></div>
-            </div>
-          </div>
-          
-          <p className="text-sm text-gray-600 mt-4 text-center">
-            Plan adjusts automatically when you log foods. Current status: <span className={`font-medium ${calorieStatus.color}`}>{calorieStatus.status}</span>
-          </p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left column - Diet Plan */}
-        <div className="lg:col-span-2 space-y-8">
-          {/* Morning Section */}
-          <div className="bg-gradient-to-r from-amber-50 to-orange-50 rounded-2xl shadow-md p-6 border border-amber-200">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center">
-                <div className="h-10 w-10 rounded-full bg-gradient-to-br from-amber-400 to-orange-400 flex items-center justify-center mr-3">
-                  <span className="text-xl">🌅</span>
-                </div>
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900">Morning</h3>
-                  <p className="text-sm text-gray-600">6:00 AM - 12:00 PM</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="font-medium text-gray-900">
-                  {dietPlan.morning.reduce((sum, item) => sum + item.calories, 0)} kcal
-                </div>
-                <div className="text-sm text-gray-600">Total calories</div>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              {dietPlan.morning.map((item) => (
-                <div key={item.id} className="flex items-center justify-between p-4 bg-white rounded-lg border border-amber-100">
-                  <div className="flex-1">
-                    <div className="flex items-center">
-                      <div className="font-medium text-gray-900">{item.name}</div>
-                      {dietMode === 'custom' && (
-                        <button
-                          onClick={() => handleItemRemove('morning', item.id)}
-                          className="ml-2 text-red-500 hover:text-red-700"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                    <div className="text-sm text-gray-600 mt-1">
-                      {item.time} • {item.category}
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center space-x-4">
-                    <div className="text-right">
-                      <div className="font-medium text-gray-900">{item.calories} kcal</div>
-                      <div className="text-sm text-gray-600">calories</div>
-                    </div>
-                    
-                    {dietMode === 'custom' && (
-                      <div className="flex items-center space-x-2">
-                        <button
-                          onClick={() => handleQuantityUpdate('morning', item.id, item.quantity - 10)}
-                          className="h-6 w-6 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-100"
-                          disabled={item.quantity <= 10}
-                        >
-                          -
-                        </button>
-                        <div className="w-16 text-center">
-                          <div className="font-medium">{item.quantity} {item.unit}</div>
-                        </div>
-                        <button
-                          onClick={() => handleQuantityUpdate('morning', item.id, item.quantity + 10)}
-                          className="h-6 w-6 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-100"
-                        >
-                          +
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-              
-              {dietMode === 'custom' && (
-                <button
-                  onClick={() => handleItemAdd('morning')}
-                  className="w-full p-3 border-2 border-dashed border-amber-300 text-amber-700 rounded-lg hover:bg-amber-50 transition-colors"
-                >
-                  + Add Food Item
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Afternoon Section */}
-          <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-2xl shadow-md p-6 border border-green-200">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center">
-                <div className="h-10 w-10 rounded-full bg-gradient-to-br from-green-400 to-emerald-400 flex items-center justify-center mr-3">
-                  <span className="text-xl">🌞</span>
-                </div>
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900">Afternoon</h3>
-                  <p className="text-sm text-gray-600">12:00 PM - 5:00 PM</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="font-medium text-gray-900">
-                  {dietPlan.afternoon.reduce((sum, item) => sum + item.calories, 0)} kcal
-                </div>
-                <div className="text-sm text-gray-600">Total calories</div>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              {dietPlan.afternoon.map((item) => (
-                <div key={item.id} className="flex items-center justify-between p-4 bg-white rounded-lg border border-green-100">
-                  <div className="flex-1">
-                    <div className="flex items-center">
-                      <div className="font-medium text-gray-900">{item.name}</div>
-                      {dietMode === 'custom' && (
-                        <button
-                          onClick={() => handleItemRemove('afternoon', item.id)}
-                          className="ml-2 text-red-500 hover:text-red-700"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                    <div className="text-sm text-gray-600 mt-1">
-                      {item.time} • {item.category}
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center space-x-4">
-                    <div className="text-right">
-                      <div className="font-medium text-gray-900">{item.calories} kcal</div>
-                      <div className="text-sm text-gray-600">calories</div>
-                    </div>
-                    
-                    {dietMode === 'custom' && (
-                      <div className="flex items-center space-x-2">
-                        <button
-                          onClick={() => handleQuantityUpdate('afternoon', item.id, item.quantity - 10)}
-                          className="h-6 w-6 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-100"
-                          disabled={item.quantity <= 10}
-                        >
-                          -
-                        </button>
-                        <div className="w-16 text-center">
-                          <div className="font-medium">{item.quantity} {item.unit}</div>
-                        </div>
-                        <button
-                          onClick={() => handleQuantityUpdate('afternoon', item.id, item.quantity + 10)}
-                          className="h-6 w-6 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-100"
-                        >
-                          +
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-              
-              {dietMode === 'custom' && (
-                <button
-                  onClick={() => handleItemAdd('afternoon')}
-                  className="w-full p-3 border-2 border-dashed border-green-300 text-green-700 rounded-lg hover:bg-green-50 transition-colors"
-                >
-                  + Add Food Item
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Evening Section */}
-          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl shadow-md p-6 border border-blue-200">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center">
-                <div className="h-10 w-10 rounded-full bg-gradient-to-br from-blue-400 to-indigo-400 flex items-center justify-center mr-3">
-                  <span className="text-xl">🌙</span>
-                </div>
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900">Evening</h3>
-                  <p className="text-sm text-gray-600">5:00 PM - 10:00 PM</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="font-medium text-gray-900">
-                  {dietPlan.evening.reduce((sum, item) => sum + item.calories, 0)} kcal
-                </div>
-                <div className="text-sm text-gray-600">Total calories</div>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              {dietPlan.evening.map((item) => (
-                <div key={item.id} className="flex items-center justify-between p-4 bg-white rounded-lg border border-blue-100">
-                  <div className="flex-1">
-                    <div className="flex items-center">
-                      <div className="font-medium text-gray-900">{item.name}</div>
-                      {dietMode === 'custom' && (
-                        <button
-                          onClick={() => handleItemRemove('evening', item.id)}
-                          className="ml-2 text-red-500 hover:text-red-700"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                    <div className="text-sm text-gray-600 mt-1">
-                      {item.time} • {item.category}
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center space-x-4">
-                    <div className="text-right">
-                      <div className="font-medium text-gray-900">{item.calories} kcal</div>
-                      <div className="text-sm text-gray-600">calories</div>
-                    </div>
-                    
-                    {dietMode === 'custom' && (
-                      <div className="flex items-center space-x-2">
-                        <button
-                          onClick={() => handleQuantityUpdate('evening', item.id, item.quantity - 10)}
-                          className="h-6 w-6 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-100"
-                          disabled={item.quantity <= 10}
-                        >
-                          -
-                        </button>
-                        <div className="w-16 text-center">
-                          <div className="font-medium">{item.quantity} {item.unit}</div>
-                        </div>
-                        <button
-                          onClick={() => handleQuantityUpdate('evening', item.id, item.quantity + 10)}
-                          className="h-6 w-6 rounded-full border border-gray-300 flex items-center justify-center hover:bg-gray-100"
-                        >
-                          +
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-              
-              {dietMode === 'custom' && (
-                <button
-                  onClick={() => handleItemAdd('evening')}
-                  className="w-full p-3 border-2 border-dashed border-blue-300 text-blue-700 rounded-lg hover:bg-blue-50 transition-colors"
-                >
-                  + Add Food Item
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Right column - Controls and Information */}
-        <div className="space-y-8">
-          {/* Prakriti-based Advice */}
-          <div className="bg-gradient-to-r from-purple-50 to-pink-50 rounded-2xl shadow-md p-6 border border-purple-200">
-            <div className="flex items-center mb-4">
-              <div className="h-10 w-10 rounded-full bg-purple-100 flex items-center justify-center mr-3">
-                <span className="text-purple-600 text-xl">🎯</span>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-gray-900">Personalized Advice</h3>
-                <p className="text-sm text-gray-600">Based on your Prakriti</p>
-              </div>
-            </div>
-            
-            <div className="p-4 bg-white rounded-lg border border-purple-100">
-              <p className="text-gray-700">
-                {getPrakritiAdvice()}
+    <div className="space-y-6">
+      {preferences.dietMode !== 'custom' && (
+        <section className="panel space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="eyebrow flex items-center gap-2">
+                <FiCpu size={14} />
+                AI-Assisted Meal Planning · {season} · {prakriti || 'General'}
               </p>
+              <h2 className="mt-1">Personalized AI meal plan</h2>
             </div>
-            
-            {prakriti && (
-              <div className="mt-4 flex items-center justify-between">
-                <span className="text-sm text-gray-600">Your Prakriti:</span>
-                <span className="px-3 py-1 bg-purple-100 text-purple-800 rounded-full text-sm font-medium">
-                  {prakriti}
-                </span>
-              </div>
-            )}
+            <Link
+              to="/settings"
+              className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+            >
+              <FiSliders size={13} />
+              Preference: <span className="capitalize font-semibold">{preferences?.dietaryPreference || 'any'}</span>
+              {preferences?.allergies ? ` · Avoid: ${preferences.allergies}` : ''}
+            </Link>
           </div>
 
-          {/* Diet Controls */}
-          <div className="bg-white rounded-2xl shadow-md p-6 border border-gray-100">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Diet Controls</h3>
-            
-            <div className="space-y-4">
-              {dietMode === 'custom' ? (
+          <p className="text-sm text-gray-600">
+            Selects real dishes from the AyurMantra food database for morning, afternoon, and evening using your
+            Prakriti, current season, recent nutrition, and dietary preferences. Calorie and nutrient totals are
+            calculated deterministically from database values.
+          </p>
+
+          <label className="flex items-start gap-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={usePersonalContext}
+              onChange={(e) => setUsePersonalContext(e.target.checked)}
+            />
+            <span>
+              Include my Prakriti scores and recent meal summary for a personalized plan (names and contact details
+              are never sent). Uncheck to generate a general seasonal meal plan from the food catalog.
+            </span>
+          </label>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              className="cta disabled:opacity-60"
+              disabled={busy || (usePersonalContext && foodHistoryLoading)}
+              onClick={generateWithAi}
+            >
+              {busy ? (
+                'Generating AI meal plan…'
+              ) : dietPlanMeta ? (
                 <>
-                  <button
-                    onClick={resetToAutoDiet}
-                    className="w-full px-4 py-3 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
-                  >
-                    Reset to Auto-generated Diet
-                  </button>
-                  
-                  <div className="p-3 bg-green-50 rounded-lg border border-green-200">
-                    <div className="flex items-center">
-                      <div className="h-6 w-6 rounded-full bg-green-100 flex items-center justify-center mr-3">
-                        <svg className="h-4 w-4 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                        </svg>
-                      </div>
-                      <p className="text-sm text-gray-700">Your changes are saved automatically</p>
-                    </div>
-                  </div>
+                  <FiRefreshCw size={15} /> Regenerate AI meal plan
                 </>
+              ) : usePersonalContext ? (
+                'Generate personalized AI plan'
               ) : (
-                <>
-                  <button
-                    onClick={() => handleModeChange('custom')}
-                    className="w-full px-4 py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700"
-                  >
-                    Enable Customization Mode
-                  </button>
-                  
-                  <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
-                    <div className="flex items-center">
-                      <div className="h-6 w-6 rounded-full bg-blue-100 flex items-center justify-center mr-3">
-                        <svg className="h-4 w-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                      </div>
-                      <p className="text-sm text-gray-700">Switch to customization mode to edit quantities and add foods</p>
-                    </div>
-                  </div>
-                </>
+                'Generate general AI plan'
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || foodHistoryLoading}
+              className="text-sm font-semibold text-green-700 underline"
+              onClick={generateFromMeals}
+            >
+              {foodHistoryLoading ? 'Loading…' : 'Build from recent meals'}
+            </button>
+          </div>
+
+          {aiError && (
+            <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+              {aiError}
+            </p>
+          )}
+          {foodHistoryError && <p role="alert">Meal history unavailable. Please try again.</p>}
+
+          {dietPlanMeta && (dietPlanMeta.summary || dietPlanMeta.ayurvedicNotes || dietPlanMeta.limitations) && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-900">
+                  AI Rationale &amp; Traditional Ayurvedic Guidance
+                </span>
+                {dietPlanMeta.meta?.provider && (
+                  <span className="text-xs text-emerald-800">{dietPlanMeta.meta.provider}</span>
+                )}
+              </div>
+              {dietPlanMeta.summary && <p className="text-gray-800">{dietPlanMeta.summary}</p>}
+              {dietPlanMeta.ayurvedicNotes && (
+                <p className="text-gray-700">
+                  <strong>Ayurvedic context:</strong> {dietPlanMeta.ayurvedicNotes}
+                </p>
+              )}
+              {dietPlanMeta.limitations && (
+                <p className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-amber-900">
+                  <strong>Note &amp; limitations:</strong> {dietPlanMeta.limitations}
+                </p>
               )}
             </div>
-          </div>
+          )}
+        </section>
+      )}
 
-          {/* Diet Summary */}
-          <div className="bg-gradient-to-r from-gray-50 to-gray-100 rounded-2xl shadow-md p-6 border border-gray-200">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Diet Summary</h3>
-            
-            <div className="space-y-3">
-              <div className="flex justify-between items-center">
-                <span className="text-gray-600">Morning</span>
-                <span className="font-medium text-gray-900">
-                  {dietPlan.morning.reduce((sum, item) => sum + item.calories, 0)} kcal
-                </span>
-              </div>
-              
-              <div className="flex justify-between items-center">
-                <span className="text-gray-600">Afternoon</span>
-                <span className="font-medium text-gray-900">
-                  {dietPlan.afternoon.reduce((sum, item) => sum + item.calories, 0)} kcal
-                </span>
-              </div>
-              
-              <div className="flex justify-between items-center">
-                <span className="text-gray-600">Evening</span>
-                <span className="font-medium text-gray-900">
-                  {dietPlan.evening.reduce((sum, item) => sum + item.calories, 0)} kcal
-                </span>
-              </div>
-              
-              <div className="pt-3 border-t border-gray-300">
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-900 font-medium">Total Planned</span>
-                  <span className="text-xl font-bold text-gray-900">{totalDietCalories} kcal</span>
+      <section className="panel space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2>Daily plan &amp; customization</h2>
+            <p className="text-sm text-gray-600">
+              Edit portions in grams, add dishes from the verified food catalog, and save to this device.
+            </p>
+          </div>
+          <button type="button" className="cta" onClick={save}>
+            Save on this device
+          </button>
+        </div>
+
+        <form className="flex gap-3 flex-wrap items-end" onSubmit={search}>
+          <label className="grid gap-1">
+            Meal
+            <select className="border rounded-lg p-3 capitalize" value={slot} onChange={(e) => setSlot(e.target.value)}>
+              {slots.map((key) => (
+                <option key={key}>{key}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex-1 grid gap-1 min-w-36">
+            Dish
+            <input required className="border rounded-lg p-3" name="dish" placeholder="Search database by dish name" />
+          </label>
+          <label className="grid gap-1">
+            Grams
+            <input
+              className="border rounded-lg p-3 w-24"
+              type="number"
+              min="1"
+              value={grams}
+              onChange={(e) => setGrams(e.target.value)}
+              required
+            />
+          </label>
+          <button className="cta" disabled={foodSearchLoading}>
+            {foodSearchLoading ? 'Finding…' : 'Find food'}
+          </button>
+        </form>
+
+        {results?.length === 0 && <p>No matches. Try another dish.</p>}
+        {results?.map((food) => (
+          <button
+            type="button"
+            key={food.id}
+            disabled={!(grams > 0)}
+            className="block text-left text-green-700 underline"
+            onClick={() => {
+              addItemToDietPlan(slot, food, grams)
+              setResults(null)
+            }}
+          >
+            + Add {food.dishName} ({food.calories ?? '—'} kcal/100g) to {slot}
+          </button>
+        ))}
+      </section>
+
+      <div className="grid xl:grid-cols-3 gap-4">
+        {slots.map((key) => (
+          <section key={key} className="panel space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="capitalize">{key}</h2>
+              <span className="text-xs text-gray-500">{dietPlan[key]?.length || 0} item(s)</span>
+            </div>
+            {!dietPlan[key]?.length && <p className="text-gray-600 text-sm">No dish added yet.</p>}
+            {dietPlan[key]?.map((item) => (
+              <div key={item.id} className="border-t border-gray-100 pt-3 space-y-1.5">
+                <p className="font-medium text-gray-900">{item.food.dishName}</p>
+                {item.aiReason && <p className="text-xs text-emerald-800">{item.aiReason}</p>}
+                <div className="flex items-center gap-2 mt-2 flex-wrap text-sm">
+                  <input
+                    key={item.quantity}
+                    aria-label={item.food.dishName + ' grams'}
+                    className="border rounded-lg p-2 w-20"
+                    type="number"
+                    min="1"
+                    defaultValue={item.quantity}
+                    onBlur={(e) => {
+                      if (e.target.valueAsNumber > 0) updateDietItemQuantity(key, item.id, e.target.valueAsNumber)
+                      else e.target.value = item.quantity
+                    }}
+                  />{' '}
+                  g · <strong>{item.calories ?? '—'} kcal</strong>
+                  {item.protein != null ? ` · P ${item.protein}g` : ''}
+                  <button
+                    type="button"
+                    className="ml-auto p-2 text-red-700"
+                    aria-label={'Remove ' + item.food.dishName}
+                    onClick={() => removeItemFromDietPlan(key, item.id)}
+                  >
+                    <FiTrash2 />
+                  </button>
                 </div>
               </div>
+            ))}
+          </section>
+        ))}
+      </div>
+
+      <section className="panel space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2>Verified nutrition summary</h2>
+          <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
+            Deterministic calculation from database values
+          </span>
+        </div>
+        {items.length ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-xs text-gray-500">Calories</p>
+              <p className="text-lg font-bold">{totals.calories?.toFixed(1) ?? '—'} kcal</p>
+              <p className="text-xs text-gray-500">Ref: {dailyTargets.calories} kcal</p>
             </div>
-            
-            <div className="mt-6">
-              <div className="text-sm text-gray-600 mb-2">Plan Coverage</div>
-              <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                <div 
-                  className="h-full bg-gradient-to-r from-green-400 to-blue-500"
-                  style={{ width: `${Math.min(100, caloriePercentage)}%` }}
-                ></div>
-              </div>
-              <div className="flex justify-between text-xs text-gray-500 mt-1">
-                <span>0%</span>
-                <span>{caloriePercentage.toFixed(0)}% of daily target</span>
-                <span>100%</span>
-              </div>
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-xs text-gray-500">Protein</p>
+              <p className="text-lg font-bold">{totals.protein?.toFixed(1) ?? '—'} g</p>
+              <p className="text-xs text-gray-500">Ref: {dailyTargets.protein} g</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-xs text-gray-500">Carbohydrates</p>
+              <p className="text-lg font-bold">{totals.carbohydrates?.toFixed(1) ?? '—'} g</p>
+              <p className="text-xs text-gray-500">Ref: {dailyTargets.carbohydrates} g</p>
+            </div>
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-xs text-gray-500">Fats / Fiber</p>
+              <p className="text-lg font-bold">
+                {totals.fats?.toFixed(1) ?? '—'} / {totals.fiber?.toFixed(1) ?? '—'} g
+              </p>
+              <p className="text-xs text-gray-500">Vit C: {totals.vitaminC?.toFixed(1) ?? '—'} mg</p>
             </div>
           </div>
-        </div>
-      </div>
+        ) : (
+          <p className="text-sm text-gray-600">Add a dish or generate an AI meal plan to calculate verified nutrients.</p>
+        )}
+        {totals.calories != null && (
+          <p className="text-sm text-gray-600">
+            {Math.round((totals.calories * 100) / dailyTargets.calories)}% of the general {dailyTargets.calories} kcal
+            reference. Individual calorie needs vary.
+          </p>
+        )}
+        <p className="text-sm text-gray-700 border-t border-gray-100 pt-3">
+          <strong>Traditional Prakriti guidance:</strong> {getPrakritiAdvice()}
+        </p>
+      </section>
     </div>
   )
 }
-
-export default DietChart
